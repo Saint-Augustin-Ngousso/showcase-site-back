@@ -1,0 +1,23 @@
+[Unit]
+Description=Paroisse Saint Augustin de Ngousso - API (gunicorn)
+After=network.target postgresql.service
+
+[Service]
+User=paroisse
+Group=paroisse
+WorkingDirectory=/srv/paroisse/backend
+EnvironmentFile=/etc/paroisse/paroisse.conf
+RuntimeDirectory=paroisse
+RuntimeDirectoryMode=0750
+ExecStart=/srv/paroisse/backend/.venv/bin/gunicorn config.wsgi:application \
+    --bind unix:/run/paroisse/gunicorn.sock --umask 007 --workers 3 --timeout 60 \
+    --access-logfile - --error-logfile -
+Restart=on-failure
+# Durcissement
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ReadWritePaths=/srv/paroisse/media
+
+[Install]
+WantedBy=multi-user.target

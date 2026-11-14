@@ -1,0 +1,507 @@
+"""Contenu public du site, modifiable depuis l'espace d'administration.
+
+Deux familles de modèles :
+- le contenu « structurel » (paroisse, prêtres, horaires, secteurs, mouvements…),
+  modifié directement par les rôles autorisés ;
+- le contenu « publié » (annonces, événements, homélies, photos…), qui suit un
+  circuit de validation : brouillon → en attente → publié.
+"""
+from django.conf import settings
+from django.core.validators import FileExtensionValidator
+from django.db import models
+
+DOCUMENT_EXTENSIONS = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'odt', 'ods', 'jpg', 'jpeg', 'png', 'txt']
+AUDIO_EXTENSIONS = ['mp3', 'm4a', 'aac', 'ogg', 'opus', 'wav']
+from django.utils import timezone
+
+
+class Status(models.TextChoices):
+    DRAFT = 'draft', 'Brouillon'
+    PENDING = 'pending', 'En attente de validation'
+    PUBLISHED = 'published', 'Publié'
+
+
+class Ordered(models.Model):
+    order = models.PositiveIntegerField('ordre', default=0)
+
+    class Meta:
+        abstract = True
+        ordering = ['order', 'id']
+
+
+class Publishable(models.Model):
+    status = models.CharField('statut', max_length=20, choices=Status.choices, default=Status.DRAFT)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='+'
+    )
+    published_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='+'
+    )
+    published_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        abstract = True
+
+    def publish(self, user):
+        self.status = Status.PUBLISHED
+        self.published_by = user
+        self.published_at = timezone.now()
+
+
+# --- Identité de la paroisse ---------------------------------------------------
+
+
+class ParishSettings(models.Model):
+    """Fiche unique de la paroisse (une seule ligne, pk=1)."""
+
+    name = models.CharField('nom court', max_length=200, default='Paroisse Saint Augustin')
+    full_name = models.CharField('nom complet', max_length=200, default='Paroisse Saint Augustin de Ngousso')
+    place = models.CharField('lieu', max_length=200, default='Ngousso, Yaoundé')
+    diocese = models.CharField('diocèse', max_length=200, default='Archidiocèse de Yaoundé')
+    zone = models.CharField('zone pastorale', max_length=200, default='Zone pastorale de l’Omnisport')
+    worship_places = models.JSONField('lieux de culte', default=list, blank=True)
+
+    theme_diocesan = models.CharField('thème diocésain', max_length=300, blank=True)
+    theme_parish = models.CharField('thème paroissial', max_length=300, blank=True)
+    slogan = models.CharField(max_length=300, blank=True)
+    year_label = models.CharField('année pastorale', max_length=100, blank=True)
+    launch_date = models.DateField('lancement de l’année', null=True, blank=True)
+    objective = models.TextField('objectif général', blank=True)
+
+    history = models.TextField('historique', blank=True)
+    cure_word = models.TextField('mot du curé', blank=True)
+
+    address = models.CharField('adresse', max_length=300, blank=True)
+    landmark = models.CharField('repère d’accès', max_length=300, blank=True)
+    maps_query = models.CharField('recherche Google Maps', max_length=300, blank=True)
+    latitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    transport = models.TextField('comment venir', blank=True)
+    phone = models.CharField('téléphone', max_length=50, blank=True)
+    email = models.EmailField('courriel', blank=True)
+    office_hours = models.CharField('horaires du secrétariat', max_length=300, blank=True)
+    church_open = models.CharField('ouverture de l’église', max_length=300, blank=True)
+    whatsapp_number = models.CharField('numéro WhatsApp (format international, sans +)', max_length=30, blank=True)
+    facebook = models.URLField(blank=True)
+    youtube = models.URLField(blank=True)
+    instagram = models.URLField(blank=True)
+    tiktok = models.URLField(blank=True)
+
+    youth_chaplain = models.CharField('aumônier des jeunes', max_length=200, blank=True)
+    choirs_chaplain = models.CharField('aumônier des chorales', max_length=200, blank=True)
+    choirs_note = models.TextField('note sur les chorales', blank=True)
+    donations_intro = models.TextField('texte d’introduction des dons', blank=True)
+
+    logo = models.ImageField(upload_to='parish/', blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'fiche de la paroisse'
+        verbose_name_plural = 'fiche de la paroisse'
+
+    def __str__(self):
+        return self.full_name
+
+    def save(self, *args, **kwargs):
+        self.pk = 1
+        super().save(*args, **kwargs)
+
+    @classmethod
+    def load(cls):
+        obj, _ = cls.objects.get_or_create(pk=1)
+        return obj
+
+
+class DonationAccount(Ordered):
+    """Coordonnées de dons : modifiables uniquement par le curé."""
+
+    class Kind(models.TextChoices):
+        MOBILE_MONEY = 'mobile_money', 'MTN Mobile Money'
+        ORANGE_MONEY = 'orange_money', 'Orange Money'
+        BANK = 'bank', 'Compte bancaire'
+        OTHER = 'other', 'Autre'
+
+    kind = models.CharField('type', max_length=20, choices=Kind.choices)
+    label = models.CharField('intitulé affiché', max_length=200)
+    account_name = models.CharField('nom du titulaire', max_length=200, blank=True)
+    number = models.CharField('numéro (téléphone ou compte)', max_length=100, blank=True)
+    bank_name = models.CharField('banque', max_length=200, blank=True)
+    rib = models.CharField('RIB / IBAN', max_length=100, blank=True)
+    swift = models.CharField('code SWIFT / BIC', max_length=50, blank=True)
+    details = models.TextField('précisions', blank=True)
+    active = models.BooleanField('affiché sur le site', default=True)
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta(Ordered.Meta):
+        verbose_name = 'compte de dons'
+
+    def __str__(self):
+        return self.label
+
+
+class Project(Ordered):
+    title = models.CharField('titre', max_length=200)
+    progress = models.PositiveSmallIntegerField('avancement (%)', default=0)
+    text = models.TextField('description', blank=True)
+
+    class Meta(Ordered.Meta):
+        verbose_name = 'projet'
+
+    def __str__(self):
+        return self.title
+
+
+class Munus(Ordered):
+    """Un des trois munera du programme pastoral (Enseigner, Sanctifier, Gouverner)."""
+
+    slug = models.SlugField(unique=True)
+    title = models.CharField('titre', max_length=100)
+    items = models.JSONField('éléments', default=list, blank=True)
+
+    class Meta(Ordered.Meta):
+        verbose_name = 'bloc du programme pastoral'
+        verbose_name_plural = 'programme pastoral'
+
+    def __str__(self):
+        return self.title
+
+
+# --- Prêtres, horaires, sacrements --------------------------------------------
+
+
+class Priest(Ordered):
+    slug = models.SlugField(unique=True)
+    title = models.CharField('titre', max_length=50, default='Abbé')
+    name = models.CharField('nom', max_length=200)
+    role = models.CharField('fonction', max_length=200)
+    sector = models.CharField('secteur', max_length=100, blank=True)
+    chaplaincy = models.TextField('aumônerie', blank=True)
+    bio = models.TextField('présentation', blank=True)
+    photo = models.ImageField(upload_to='priests/', blank=True)
+    write_to = models.BooleanField('bouton « Écrire »', default=False)
+    pending = models.BooleanField('informations à confirmer', default=False)
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='priest_profile'
+    )
+
+    class Meta(Ordered.Meta):
+        verbose_name = 'prêtre'
+
+    def __str__(self):
+        return f'{self.title} {self.name}'
+
+
+class MassTime(Ordered):
+    class Day(models.TextChoices):
+        SUNDAY = 'dimanche', 'Dimanche'
+        SATURDAY = 'samedi', 'Samedi (messe anticipée)'
+        WEEKDAY = 'semaine', 'En semaine'
+
+    day = models.CharField('jour', max_length=20, choices=Day.choices, default=Day.SUNDAY)
+    weekdays = models.CharField('jours précis (en semaine)', max_length=100, blank=True)
+    time = models.CharField('heure', max_length=20)
+    chapelle = models.BooleanField('à la chapelle', default=True)
+    petite_eglise = models.BooleanField('à la petite église', default=False)
+    note = models.CharField('remarque', max_length=200, blank=True)
+
+    class Meta(Ordered.Meta):
+        verbose_name = 'horaire de messe'
+
+    def __str__(self):
+        return f'{self.get_day_display()} {self.time}'
+
+
+class Appointment(Ordered):
+    """Rendez-vous réguliers : confessions, enseignement du mercredi, adoration, permanence…"""
+
+    slug = models.SlugField(unique=True)
+    title = models.CharField('titre', max_length=200)
+    days = models.CharField('jours', max_length=200, blank=True)
+    hours = models.CharField('heures', max_length=100, blank=True)
+    place = models.CharField('lieu', max_length=200, blank=True)
+    extra = models.TextField('précisions', blank=True)
+
+    class Meta(Ordered.Meta):
+        verbose_name = 'rendez-vous régulier'
+
+    def __str__(self):
+        return self.title
+
+
+class Sacrament(Ordered):
+    slug = models.SlugField(unique=True)
+    title = models.CharField('titre', max_length=100)
+    action = models.CharField('libellé du bouton', max_length=200)
+    conditions = models.TextField(blank=True)
+    documents = models.TextField('pièces à fournir', blank=True)
+    preparation = models.TextField(blank=True)
+    calendar = models.TextField('calendrier', blank=True)
+    contact = models.CharField(max_length=200, blank=True)
+
+    class Meta(Ordered.Meta):
+        verbose_name = 'sacrement'
+
+    def __str__(self):
+        return self.title
+
+
+# --- Secteurs et CEV -----------------------------------------------------------
+
+
+class Sector(Ordered):
+    slug = models.SlugField(unique=True)
+    saint = models.CharField('nom du secteur', max_length=100)
+    chaplain = models.CharField('aumônier', max_length=200, blank=True)
+    lay_leaders = models.CharField('responsables laïcs', max_length=300, blank=True)
+    blurb = models.TextField('présentation', blank=True)
+
+    class Meta(Ordered.Meta):
+        verbose_name = 'secteur'
+
+    def __str__(self):
+        return self.saint
+
+
+class Cev(Ordered):
+    sector = models.ForeignKey(Sector, on_delete=models.CASCADE, related_name='cevs', verbose_name='secteur')
+    name = models.CharField('nom', max_length=200)
+    lead = models.CharField('responsable(s)', max_length=300, blank=True)
+    meeting = models.CharField('jour et lieu de réunion', max_length=300, blank=True)
+    contact = models.CharField('contact (publié avec accord)', max_length=100, blank=True)
+
+    class Meta(Ordered.Meta):
+        verbose_name = 'CEV'
+        verbose_name_plural = 'CEV'
+
+    def __str__(self):
+        return self.name
+
+
+class Descent(Ordered):
+    sector = models.ForeignKey(Sector, on_delete=models.CASCADE, related_name='descents', verbose_name='secteur')
+    period = models.CharField('période', max_length=200)
+    activity = models.TextField('activité')
+
+    class Meta(Ordered.Meta):
+        verbose_name = 'descente'
+
+    def __str__(self):
+        return f'{self.sector} — {self.period}'
+
+
+# --- Mouvements, conseils, commissions ----------------------------------------
+
+
+class Platform(Ordered):
+    slug = models.SlugField(unique=True)
+    name = models.CharField('nom', max_length=200)
+    subtitle = models.CharField('sous-titre', max_length=200, blank=True)
+
+    class Meta(Ordered.Meta):
+        verbose_name = 'plateforme d’associations'
+
+    def __str__(self):
+        return self.name
+
+
+class Association(Ordered):
+    platform = models.ForeignKey(
+        Platform, null=True, blank=True, on_delete=models.SET_NULL, related_name='associations', verbose_name='plateforme'
+    )
+    name = models.CharField('nom', max_length=200)
+    charism = models.TextField('charisme', blank=True)
+    meeting = models.CharField('jour et lieu de réunion', max_length=300, blank=True)
+    leader = models.CharField('responsable', max_length=200, blank=True)
+    chaplain = models.CharField('aumônier', max_length=200, blank=True)
+    photo = models.ImageField(upload_to='associations/', blank=True)
+    is_youth = models.BooleanField('groupe de jeunes', default=False)
+
+    class Meta(Ordered.Meta):
+        verbose_name = 'association'
+
+    def __str__(self):
+        return self.name
+
+
+class Choir(Ordered):
+    name = models.CharField('nom', max_length=200)
+    leader = models.CharField('responsable', max_length=200, blank=True)
+    masses = models.CharField('messes animées', max_length=300, blank=True)
+
+    class Meta(Ordered.Meta):
+        verbose_name = 'chorale'
+
+    def __str__(self):
+        return self.name
+
+
+class Council(Ordered):
+    name = models.CharField('nom', max_length=200)
+    role = models.TextField('rôle')
+    members = models.TextField('membres du bureau', blank=True)
+
+    class Meta(Ordered.Meta):
+        verbose_name = 'conseil'
+
+    def __str__(self):
+        return self.name
+
+
+class Commission(Ordered):
+    name = models.CharField('nom', max_length=200)
+    note = models.TextField('précision', blank=True)
+    members = models.TextField('membres', blank=True)
+    proposed = models.BooleanField('simple proposition au curé', default=False)
+
+    class Meta(Ordered.Meta):
+        verbose_name = 'commission'
+
+    def __str__(self):
+        return self.name
+
+
+# --- Foi et prière --------------------------------------------------------------
+
+
+class Prayer(Ordered):
+    title = models.CharField('titre', max_length=200)
+    body = models.TextField('texte')
+
+    class Meta(Ordered.Meta):
+        verbose_name = 'prière'
+
+    def __str__(self):
+        return self.title
+
+
+class FaithQuestion(Ordered, Publishable):
+    """Questions sur la foi. Celles des visiteurs arrivent « en attente » sans réponse."""
+
+    question = models.TextField()
+    answer = models.TextField('réponse', blank=True)
+    asked_by = models.CharField('prénom du demandeur', max_length=100, blank=True)
+
+    class Meta(Ordered.Meta):
+        verbose_name = 'question sur la foi'
+
+    def __str__(self):
+        return self.question[:60]
+
+
+# --- Contenu publié avec validation -------------------------------------------
+
+
+class News(Publishable):
+    """Annonce ou actualité (annonces de la semaine comprises)."""
+
+    title = models.CharField('titre', max_length=300)
+    date = models.DateField(default=timezone.localdate)
+    category = models.CharField('catégorie', max_length=100, blank=True)
+    text = models.TextField('texte')
+    image = models.ImageField(upload_to='news/', blank=True)
+    pinned = models.BooleanField('épinglée', default=False)
+
+    class Meta:
+        verbose_name = 'annonce'
+        ordering = ['-pinned', '-date', '-id']
+
+    def __str__(self):
+        return self.title
+
+
+class AgendaImport(models.Model):
+    """Trace d'un programme PDF téléversé et des événements qu'il a créés."""
+
+    file = models.FileField(upload_to='agenda-imports/', validators=[FileExtensionValidator(['pdf'])])
+    original_name = models.CharField(max_length=300, blank=True)
+    uploaded_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    parsed_rows = models.JSONField(default=list, blank=True)
+    created_count = models.PositiveIntegerField(default=0)
+    updated_count = models.PositiveIntegerField(default=0)
+    applied_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return self.original_name or self.file.name
+
+
+class Event(Publishable):
+    class Category(models.TextChoices):
+        PAROISSE = 'paroisse', 'Paroisse'
+        RECOLLECTION = 'recollection', 'Récollection'
+        JEUNES = 'jeunes', 'Jeunes'
+        SECTEUR = 'secteur', 'Secteur'
+        LITURGIE = 'liturgie', 'Liturgie'
+        AUTRE = 'autre', 'Autre'
+
+    title = models.CharField('titre', max_length=300)
+    date = models.DateField()
+    date_end = models.DateField('date de fin', null=True, blank=True)
+    time = models.CharField('heure', max_length=50, blank=True)
+    place = models.CharField('lieu', max_length=200, blank=True)
+    audience = models.CharField('public', max_length=200, blank=True)
+    category = models.CharField('catégorie', max_length=20, choices=Category.choices, default=Category.PAROISSE)
+    description = models.TextField(blank=True)
+    source = models.ForeignKey(AgendaImport, null=True, blank=True, on_delete=models.SET_NULL, related_name='events')
+
+    class Meta:
+        verbose_name = 'événement'
+        ordering = ['date', 'id']
+
+    def __str__(self):
+        return f'{self.date} — {self.title}'
+
+
+class Homily(Publishable):
+    priest = models.ForeignKey(Priest, null=True, blank=True, on_delete=models.SET_NULL, verbose_name='prêtre')
+    kind = models.CharField(
+        'type', max_length=20, choices=[('homelie', 'Homélie'), ('enseignement', 'Enseignement du mercredi')], default='homelie'
+    )
+    date = models.DateField(default=timezone.localdate)
+    title = models.CharField('titre', max_length=300)
+    excerpt = models.TextField('résumé', blank=True)
+    text = models.TextField('texte', blank=True)
+    audio = models.FileField(upload_to='homilies/', blank=True, validators=[FileExtensionValidator(AUDIO_EXTENSIONS)])
+    video_url = models.URLField('lien vidéo', blank=True)
+
+    class Meta:
+        verbose_name = 'homélie ou enseignement'
+        verbose_name_plural = 'homélies et enseignements'
+        ordering = ['-date', '-id']
+
+    def __str__(self):
+        return self.title
+
+
+class Photo(Ordered, Publishable):
+    image = models.ImageField(upload_to='gallery/')
+    alt = models.CharField('description de l’image', max_length=300, blank=True)
+    caption = models.CharField('légende', max_length=300, blank=True)
+    category = models.CharField('catégorie', max_length=100, blank=True)
+    is_hero = models.BooleanField('image d’accueil', default=False)
+
+    class Meta(Ordered.Meta):
+        verbose_name = 'photo'
+
+    def __str__(self):
+        return self.caption or self.image.name
+
+
+class Download(Publishable):
+    title = models.CharField('titre', max_length=300)
+    file = models.FileField(upload_to='documents/', blank=True, validators=[FileExtensionValidator(DOCUMENT_EXTENSIONS)])
+    type_label = models.CharField('type affiché', max_length=100, blank=True)
+    date = models.DateField(default=timezone.localdate)
+
+    class Meta:
+        verbose_name = 'document'
+        ordering = ['-date', '-id']
+
+    def __str__(self):
+        return self.title
