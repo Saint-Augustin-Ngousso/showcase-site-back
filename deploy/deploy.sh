@@ -62,7 +62,7 @@ nginx -t && systemctl reload nginx
 rm -f /tmp/backend.tgz /tmp/frontend.tgz /tmp/photos.tgz
 
 sleep 2
-curl -fsS -o /dev/null -w "API : %{http_code}\n" -H "Host: paroisse.saint-augustin-ngousso.com" http://127.0.0.1/api/health/
+curl -fsS -o /dev/null -w "API : %{http_code}\n" https://paroisse.saint-augustin-ngousso.com/api/health/
 REMOTE
 
 echo "==> Déploiement terminé."
