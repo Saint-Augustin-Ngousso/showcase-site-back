@@ -14,7 +14,7 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
 echo "==> Construction du front-end (API sur le même domaine : /api)"
-(cd "$FRONT" && VITE_API_URL=/api npm run build)
+(cd "$FRONT" && npm run build)
 
 echo "==> Préparation des archives (version commitée du backend : $(git -C "$BACK" log --oneline -1))"
 git -C "$BACK" archive --format=tar.gz -o "$TMP/backend.tgz" HEAD
