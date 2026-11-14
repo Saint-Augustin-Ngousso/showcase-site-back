@@ -16,8 +16,8 @@ trap 'rm -rf "$TMP"' EXIT
 echo "==> Construction du front-end (API sur le même domaine : /api)"
 (cd "$FRONT" && VITE_API_URL=/api npm run build)
 
-echo "==> Préparation des archives (fichiers suivis par Git uniquement)"
-git -C "$BACK" ls-files -z | tar --null -T - -C "$BACK" -czf "$TMP/backend.tgz"
+echo "==> Préparation des archives (version commitée du backend : $(git -C "$BACK" log --oneline -1))"
+git -C "$BACK" archive --format=tar.gz -o "$TMP/backend.tgz" HEAD
 tar -C "$FRONT/dist" -czf "$TMP/frontend.tgz" .
 tar -C "$FRONT/public" -czf "$TMP/photos.tgz" photos
 
