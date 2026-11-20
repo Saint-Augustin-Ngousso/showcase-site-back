@@ -79,7 +79,9 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='association',
             name='slug',
-            field=models.SlugField(blank=True, max_length=220, verbose_name='adresse de la page'),
+            # Sans index ici : l'index (et son index « _like » sous PostgreSQL) est créé une seule
+            # fois par l'AlterField unique ci-dessous.
+            field=models.SlugField(blank=True, db_index=False, max_length=220, verbose_name='adresse de la page'),
         ),
         migrations.RunPython(remplir_slugs, migrations.RunPython.noop),
         migrations.AlterField(
