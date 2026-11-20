@@ -34,6 +34,11 @@ class IsClergy(BasePermission):
         return user_has(request, Role.PRETRE)
 
 
-class IsCure(BasePermission):
+class IsDirection(BasePermission):
+    """Administrateur ou curé."""
+
     def has_permission(self, request, view):
-        return user_has(request, Role.CURE)
+        return user_has(request, Role.ADMIN)
+
+
+IsCure = IsDirection

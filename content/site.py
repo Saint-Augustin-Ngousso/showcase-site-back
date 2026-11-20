@@ -3,6 +3,9 @@
 Une seule requête suffit à afficher tout le site : important pour des fidèles
 qui consultent surtout depuis un téléphone, avec une connexion parfois lente.
 """
+from django.db.models import Q
+from django.utils import timezone
+
 from interactions.models import Testimonial
 
 from . import models as m
@@ -15,9 +18,15 @@ def _url(request, field):
     return request.build_absolute_uri(url) if request else url
 
 
+def _media(request, item):
+    return {'id': item.id, 'kind': item.kind, 'src': _url(request, item.file) or item.url, 'url': item.url,
+            'caption': item.caption}
+
+
 def build_site_payload(request=None):
     p = m.ParishSettings.load()
     published = m.Status.PUBLISHED
+    today = timezone.localdate()
 
     appointments = {a.slug: a for a in m.Appointment.objects.all()}
 
@@ -33,17 +42,28 @@ def build_site_payload(request=None):
 
     masses = list(m.MassTime.objects.all())
     platforms = list(m.Platform.objects.prefetch_related('associations'))
-    associations = list(m.Association.objects.select_related('platform'))
+    associations = list(m.Association.objects.select_related('platform').prefetch_related('media'))
     photos = [
         {'id': ph.id, 'src': _url(request, ph.image), 'alt': ph.alt, 'caption': ph.caption,
          'category': ph.category, 'isHero': ph.is_hero}
         for ph in m.Photo.objects.filter(status=published)
     ]
     hero = next((ph for ph in photos if ph['isHero']), photos[0] if photos else None)
+    if p.hero_image:
+        hero = {'id': 0, 'src': _url(request, p.hero_image), 'alt': f'Église de la {p.full_name}', 'caption': '',
+                'category': '', 'isHero': True}
 
     def association(a):
-        return {'id': a.id, 'name': a.name, 'charism': a.charism, 'meeting': a.meeting, 'leader': a.leader,
-                'chaplain': a.chaplain, 'photo': _url(request, a.photo), 'isYouth': a.is_youth}
+        return {'id': a.id, 'slug': a.slug, 'name': a.name, 'summary': a.summary, 'description': a.description,
+                'charism': a.charism, 'mission': a.mission, 'history': a.history, 'patronSaint': a.patron_saint,
+                'meeting': a.meeting, 'leader': a.leader, 'chaplain': a.chaplain, 'photo': _url(request, a.photo),
+                'isYouth': a.is_youth, 'platform': a.platform.slug if a.platform else '',
+                'platformName': a.platform.name if a.platform else '',
+                'media': [_media(request, x) for x in a.media.all()]}
+
+    by_platform = {}
+    for a in associations:
+        by_platform.setdefault(a.platform_id, []).append(a)
 
     return {
         'parish': {
@@ -77,6 +97,7 @@ def build_site_payload(request=None):
             'cureWord': p.cure_word,
             'donationsIntro': p.donations_intro,
             'logo': _url(request, p.logo),
+            'heroImage': _url(request, p.hero_image),
         },
         'pastoralProgram': {
             'objective': p.objective,
@@ -108,19 +129,21 @@ def build_site_payload(request=None):
         ],
         'cevSectors': [
             {'id': x.slug, 'saint': x.saint, 'chaplain': x.chaplain, 'layLeaders': x.lay_leaders, 'blurb': x.blurb,
-             'cevs': [{'name': c.name, 'lead': c.lead, 'meeting': c.meeting, 'contact': c.contact} for c in x.cevs.all()],
+             'cevs': [{'name': c.name, 'lead': c.lead, 'zone': c.zone, 'meeting': c.meeting, 'contact': c.contact}
+                      for c in x.cevs.all()],
              'descents': [{'period': d.period, 'activity': d.activity} for d in x.descents.all()]}
             for x in m.Sector.objects.prefetch_related('cevs', 'descents')
         ],
         'associationPlatforms': [
             {'id': x.slug, 'name': x.name, 'subtitle': x.subtitle,
-             'items': [a.name for a in x.associations.all()],
-             'associations': [association(a) for a in x.associations.all()]}
+             'items': [a.name for a in by_platform.get(x.id, [])],
+             'associations': [association(a) for a in by_platform.get(x.id, [])]}
             for x in platforms
         ],
         'youthGroups': {
             'chaplain': p.youth_chaplain,
             'items': [a.name for a in associations if a.is_youth],
+            'associations': [association(a) for a in associations if a.is_youth],
         },
         'choirs': {
             'chaplain': p.choirs_chaplain,
@@ -137,20 +160,26 @@ def build_site_payload(request=None):
         'heroPhoto': hero,
         'news': [
             {'slug': str(x.id), 'date': x.date.isoformat(), 'category': x.category, 'title': x.title,
-             'image': _url(request, x.image), 'text': x.text, 'pinned': x.pinned}
-            for x in m.News.objects.filter(status=published)[:30]
+             'image': _url(request, x.image), 'text': x.text, 'pinned': x.pinned,
+             'publishOn': x.publish_on.isoformat() if x.publish_on else None,
+             'expiresOn': x.expires_on.isoformat() if x.expires_on else None}
+            # Fenêtre d'affichage : à partir de « publish_on », jusqu'à « expires_on » inclus.
+            for x in m.News.objects.filter(status=published)
+            .filter(Q(publish_on__isnull=True) | Q(publish_on__lte=today))
+            .filter(Q(expires_on__isnull=True) | Q(expires_on__gte=today))[:30]
         ],
         'events': [
             {'id': x.id, 'date': x.date.isoformat(), 'dateEnd': x.date_end.isoformat() if x.date_end else None,
              'title': x.title, 'time': x.time, 'place': x.place, 'audience': x.audience, 'category': x.category,
-             'description': x.description}
+             'description': x.description, 'image': _url(request, x.image)}
             for x in m.Event.objects.filter(status=published)
         ],
         'homilies': [
             {'id': x.id, 'kind': x.kind, 'priest': str(x.priest) if x.priest else '', 'date': x.date.isoformat(),
-             'title': x.title, 'excerpt': x.excerpt, 'text': x.text, 'audio': _url(request, x.audio),
-             'videoUrl': x.video_url}
-            for x in m.Homily.objects.filter(status=published).select_related('priest')[:50]
+             'title': x.title, 'cover': _url(request, x.cover), 'excerpt': x.excerpt, 'text': x.text,
+             'audio': _url(request, x.audio), 'videoUrl': x.video_url,
+             'media': [_media(request, item) for item in x.media.all()]}
+            for x in m.Homily.objects.filter(status=published).select_related('priest').prefetch_related('media')[:50]
         ],
         'faithQuestions': [
             {'q': x.question, 'a': x.answer} for x in m.FaithQuestion.objects.filter(status=published).exclude(answer='')

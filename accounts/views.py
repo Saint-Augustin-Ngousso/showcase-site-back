@@ -37,7 +37,7 @@ def _get_or_create_user(email, first_name='', last_name='', google_sub=None, ava
         user = User.objects.filter(email__iexact=email).first()
 
     if user is None:
-        role = Role.CURE if email in settings.BOOTSTRAP_CURE_EMAILS else Role.PAROISSIEN
+        role = Role.ADMIN if email in settings.BOOTSTRAP_ADMIN_EMAILS else Role.PAROISSIEN
         user = User(username=email, email=email, role=role)
         user.set_unusable_password()
 
@@ -49,9 +49,10 @@ def _get_or_create_user(email, first_name='', last_name='', google_sub=None, ava
         user.last_name = last_name
     if avatar_url:
         user.avatar_url = avatar_url
-    # Un e-mail ajouté après coup à BOOTSTRAP_CURE_EMAILS est promu à la connexion suivante.
-    if email in settings.BOOTSTRAP_CURE_EMAILS and user.role != Role.CURE:
-        user.role = Role.CURE
+    # Un e-mail ajouté après coup à BOOTSTRAP_ADMIN_EMAILS est promu à la connexion suivante
+    # (sans jamais rétrograder le curé).
+    if email in settings.BOOTSTRAP_ADMIN_EMAILS and user.role not in (Role.ADMIN, Role.CURE):
+        user.role = Role.ADMIN
     user.save()
     return user
 
@@ -106,6 +107,8 @@ def dev_login(request):
     user = _get_or_create_user(email=email, first_name=request.data.get('name', ''))
     role = request.data.get('role')
     if role in Role.values:
+        if role == Role.CURE and User.objects.filter(role=Role.CURE).exclude(pk=user.pk).exists():
+            role = Role.ADMIN  # un seul curé, même en mode test
         user.role = role
         user.save(update_fields=['role'])
     return Response(_tokens_for(user))

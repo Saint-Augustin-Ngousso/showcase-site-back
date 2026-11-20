@@ -139,9 +139,12 @@ CSRF_TRUSTED_ORIGINS = env_list('CSRF_TRUSTED_ORIGINS', '')
 # --- Connexion Google ------------------------------------------------------
 GOOGLE_CLIENT_ID = os.getenv('GOOGLE_CLIENT_ID', '')
 
-# Adresses Gmail qui reçoivent automatiquement le rôle « curé » à leur première
-# connexion. Sert à amorcer le site : le curé attribue ensuite les autres rôles.
-BOOTSTRAP_CURE_EMAILS = [email.lower() for email in env_list('BOOTSTRAP_CURE_EMAILS')]
+# Adresses Gmail qui reçoivent automatiquement le rôle « administrateur » à leur
+# première connexion. L'administrateur attribue ensuite les autres rôles, dont
+# celui de curé. (BOOTSTRAP_CURE_EMAILS : ancien nom, toujours accepté.)
+BOOTSTRAP_ADMIN_EMAILS = [
+    email.lower() for email in env_list('BOOTSTRAP_ADMIN_EMAILS') + env_list('BOOTSTRAP_CURE_EMAILS')
+]
 
 # Connexion de test sans Google (adresse e-mail seule). Uniquement en local :
 # refusée dès que DEBUG est faux, quelle que soit la valeur de la variable.

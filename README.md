@@ -30,11 +30,14 @@ L’API répond sur `http://localhost:8000/api/`. Lancer ensuite le front-end (`
 |---|---|
 | Visiteur (sans compte) | Tout consulter ; confier une intention, poser une question, envoyer un témoignage ou une demande |
 | Paroissien | Idem, avec son nom attaché ; rôle par défaut à la première connexion Google |
-| Secrétariat | Fiche de la paroisse (téléphone, adresse, WhatsApp…), horaires, sacrements, CEV, associations, chorales ; lit les demandes reçues ; **propose** annonces, événements, photos et documents, qui attendent la validation d’un prêtre ; importe le programme PDF |
-| Prêtre | Tout le contenu : **publie, valide, modifie, supprime** ; homélies ; répond aux questions sur la foi ; modère intentions et témoignages ; lit les demandes « parler à un prêtre » |
-| Curé | Tout ce que fait un prêtre, plus **les utilisateurs et leurs rôles**, et **les comptes pour les dons** (numéros Mobile Money, comptes bancaires) |
+| Secrétariat | Fiche de la paroisse (téléphone, adresse, WhatsApp…), horaires, sacrements, CEV, associations et leurs photos, chorales ; lit les demandes reçues ; **propose** annonces, événements, photos et documents, qui attendent la validation d’un prêtre ; importe le programme PDF |
+| Prêtre | Tout le contenu : **publie, valide, modifie, supprime** ; enseignements et leurs médias ; répond aux questions sur la foi ; modère intentions et témoignages ; lit les demandes « parler à un prêtre » |
+| Administrateur | Tout ce que fait un prêtre, plus **les utilisateurs et leurs rôles**, et **les comptes pour les dons** |
+| Curé | Exactement les droits de l’administrateur. **Une seule personne** peut porter ce titre (contrainte en base) : pour le transmettre, on change d’abord le rôle du curé actuel |
 
-Pour le premier curé : mettre son Gmail dans `BOOTSTRAP_CURE_EMAILS`, ou lancer `python manage.py set_role adresse@gmail.com cure`. Il attribue ensuite les autres rôles depuis `/espace/utilisateurs`. Une personne doit s’être connectée une première fois pour apparaître dans la liste.
+Amorçage : les Gmail listés dans `BOOTSTRAP_ADMIN_EMAILS` deviennent administrateurs à leur première connexion (ou `python manage.py set_role adresse@gmail.com admin`). L’administrateur attribue ensuite les autres rôles depuis `/espace/utilisateurs`. Une personne doit s’être connectée une première fois pour apparaître dans la liste.
+
+**Dons** : le site affiche les numéros Mobile Money / Orange Money et les comptes bancaires saisis par l’administration ; le fidèle paie ensuite depuis son propre téléphone ou sa banque. Aucun paiement ne transite par le site (pas d’agrégateur de paiement intégré).
 
 ## Circuit de validation
 

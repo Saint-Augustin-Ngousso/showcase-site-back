@@ -39,6 +39,7 @@ class ApiTests(TestCase):
         self.secretariat = client_for(Role.SECRETARIAT)
         self.pretre = client_for(Role.PRETRE)
         self.cure = client_for(Role.CURE)
+        self.admin = client_for(Role.ADMIN)
 
     # --- Lecture publique -------------------------------------------------------
     def test_site_payload_is_public_and_complete(self):
@@ -115,15 +116,15 @@ class ApiTests(TestCase):
     def test_dev_login_disabled_by_default(self):
         self.assertEqual(self.visitor.post('/api/auth/dev-login/', {'email': 'a@b.cm'}).status_code, 404)
 
-    @override_settings(DEV_LOGIN_ENABLED=True, BOOTSTRAP_CURE_EMAILS=['cure@gmail.com'])
-    def test_new_user_is_paroissien_and_bootstrap_cure(self):
+    @override_settings(DEV_LOGIN_ENABLED=True, BOOTSTRAP_ADMIN_EMAILS=['cure@gmail.com'])
+    def test_new_user_is_paroissien_and_bootstrap_admin(self):
         res = self.visitor.post('/api/auth/dev-login/', {'email': 'fidele@gmail.com'}, format='json').json()
         self.assertEqual(res['user']['role'], 'paroissien')
         res = self.visitor.post('/api/auth/dev-login/', {'email': 'cure@gmail.com'}, format='json').json()
-        self.assertEqual(res['user']['role'], 'cure')
+        self.assertEqual(res['user']['role'], 'admin')
         me = APIClient()
         me.credentials(HTTP_AUTHORIZATION=f"Bearer {res['access']}")
-        self.assertEqual(me.get('/api/auth/me/').json()['permissions']['cure'], True)
+        self.assertEqual(me.get('/api/auth/me/').json()['permissions']['direction'], True)
 
     # --- Intentions de prière ----------------------------------------------------
     def test_intentions_public_wall_and_moderation(self):
@@ -201,3 +202,70 @@ class ApiTests(TestCase):
     def test_pdf_import_forbidden_to_paroissien(self):
         upload = SimpleUploadedFile('x.pdf', b'%PDF-1.4', content_type='application/pdf')
         self.assertEqual(self.paroissien.post('/api/agenda-imports/', {'file': upload}, format='multipart').status_code, 403)
+
+    # --- Rôles : administrateur et curé unique ---------------------------------
+    def test_admin_has_same_rights_as_cure(self):
+        payload = {'kind': 'bank', 'label': 'Compte', 'number': '1'}
+        self.assertEqual(self.admin.post('/api/donation-accounts/', payload, format='json').status_code, 201)
+        self.assertEqual(self.admin.get('/api/users/').status_code, 200)
+
+    def test_only_one_cure(self):
+        target = self.paroissien.user
+        res = self.admin.patch(f'/api/users/{target.id}/', {'role': 'cure'}, format='json')
+        self.assertEqual(res.status_code, 400)
+        self.assertIn('déjà un curé', str(res.json()))
+        # Après avoir changé le rôle du curé actuel, le titre peut être transmis.
+        self.assertEqual(self.admin.patch(f'/api/users/{self.cure.user.id}/', {'role': 'pretre'}, format='json').status_code, 200)
+        self.assertEqual(self.admin.patch(f'/api/users/{target.id}/', {'role': 'cure'}, format='json').status_code, 200)
+
+    def test_admin_cannot_drop_own_rights(self):
+        res = self.admin.patch(f'/api/users/{self.admin.user.id}/', {'role': 'pretre'}, format='json')
+        self.assertEqual(res.status_code, 400)
+
+    # --- Annonces : fenêtre d'affichage ----------------------------------------
+    def test_news_display_window(self):
+        from datetime import timedelta
+        from django.utils import timezone
+
+        today = timezone.localdate()
+        m.News.objects.create(title='Future', text='.', status=m.Status.PUBLISHED, publish_on=today + timedelta(days=2))
+        m.News.objects.create(title='Expirée', text='.', status=m.Status.PUBLISHED, expires_on=today - timedelta(days=1))
+        m.News.objects.create(title='En cours', text='.', status=m.Status.PUBLISHED, publish_on=today, expires_on=today)
+        titles = [n['title'] for n in self.visitor.get('/api/site/').json()['news']]
+        self.assertIn('En cours', titles)
+        self.assertNotIn('Future', titles)
+        self.assertNotIn('Expirée', titles)
+
+    # --- Médias rattachés --------------------------------------------------------
+    def test_media_items_for_homily_and_association(self):
+        from io import BytesIO
+        from PIL import Image
+
+        def image_file(name='photo.jpg'):
+            buf = BytesIO()
+            Image.new('RGB', (10, 10), 'red').save(buf, 'JPEG')
+            return SimpleUploadedFile(name, buf.getvalue(), content_type='image/jpeg')
+
+        homily = self.pretre.post('/api/homilies/', {'title': 'Enseignement', 'date': '2026-11-18'}, format='json').json()
+        assoc = m.Association.objects.first()
+        # Secrétariat : photos d'une association oui, médias d'un enseignement non.
+        res = self.secretariat.post('/api/media-items/', {'association': assoc.id, 'kind': 'image', 'file': image_file()}, format='multipart')
+        self.assertEqual(res.status_code, 201, res.content)
+        res = self.secretariat.post('/api/media-items/', {'homily': homily['id'], 'kind': 'video', 'url': 'https://youtu.be/abcdefghijk'}, format='json')
+        self.assertEqual(res.status_code, 403)
+        res = self.pretre.post('/api/media-items/', {'homily': homily['id'], 'kind': 'video', 'url': 'https://youtu.be/abcdefghijk'}, format='json')
+        self.assertEqual(res.status_code, 201)
+        # Une image .html est refusée.
+        bad = SimpleUploadedFile('x.html', b'<script>', content_type='text/html')
+        self.assertEqual(self.pretre.post('/api/media-items/', {'homily': homily['id'], 'kind': 'image', 'file': bad}, format='multipart').status_code, 400)
+        data = self.visitor.get('/api/site/').json()
+        h = next(x for x in data['homilies'] if x['id'] == homily['id'])
+        self.assertEqual(h['media'][0]['kind'], 'video')
+        a = next(x for p in data['associationPlatforms'] for x in p['associations'] if x['id'] == assoc.id)
+        self.assertTrue(a['slug'])
+        self.assertEqual(len(a['media']), 1)
+
+    def test_saint_jean_cevs_seeded(self):
+        sector = next(x for x in self.visitor.get('/api/site/').json()['cevSectors'] if x['id'] == 'st-jean')
+        self.assertEqual(len(sector['cevs']), 8)
+

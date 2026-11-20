@@ -11,6 +11,7 @@ from pathlib import Path
 
 from django.conf import settings
 from django.core.files import File
+from django.core.management import call_command
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
@@ -89,8 +90,17 @@ SECTORS = [
          ('Toute l’année', 'Enseignements dans les CEV'),
      ]),
     ('st-jean', 'Saint Jean', 'Abbé Landry Tsigo', '',
-     'Secteur confié à l’abbé Landry Tsigo. La liste des CEV, les responsables laïcs et le programme des descentes '
-     'seront publiés ici.', [], []),
+     'Secteur confié à l’abbé Landry Tsigo. Huit CEV ; le programme des descentes sera publié ici.',
+     [
+         ('Saint Jean Marie Vianney', 'Mama Crescence'),
+         ('Sainte Marie Madeleine', 'Irène Kontchou'),
+         ('Sainte Bernadette', 'Mme Ngaline Bernadette'),
+         ('Saint Julien', 'Mme Tengo Pauline'),
+         ('Saint Michel Archange', 'Papa Abona'),
+         ('Saint Vincent de Paul', 'Papa Barnabé'),
+         ('Saint Jean Chrysostome', 'Papa Tsoungui'),
+         ('Saint Paul', 'Papa Timothée'),
+     ], []),
 ]
 
 PLATFORMS = [
@@ -308,6 +318,9 @@ class Command(BaseCommand):
                 with news_images[image].open('rb') as fh:
                     news.image.save(image, File(fh), save=False)
             news.save()
+
+        if photos:
+            call_command('ensure_defaults', photos_dir=str(photos), verbosity=0)
 
         self.stdout.write(self.style.SUCCESS(
             f'Contenu chargé : {m.Event.objects.count()} événements, {m.Cev.objects.count()} CEV, '

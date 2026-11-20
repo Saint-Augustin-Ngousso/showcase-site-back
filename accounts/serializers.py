@@ -20,7 +20,8 @@ class MeSerializer(serializers.ModelSerializer):
         return {
             'staff': obj.is_staff_member,
             'clergy': obj.is_clergy,
-            'cure': obj.is_cure,
+            'direction': obj.is_direction,
+            'cure': obj.is_direction,
         }
 
 
@@ -33,13 +34,25 @@ class UserAdminSerializer(serializers.ModelSerializer):
         model = User
         fields = ['id', 'email', 'name', 'avatar_url', 'role', 'is_active', 'is_superuser', 'date_joined', 'last_login']
         read_only_fields = ['id', 'email', 'name', 'avatar_url', 'is_superuser', 'date_joined', 'last_login']
+        # La règle « un seul curé » est vérifiée dans validate(), avec un message lisible.
+        validators = []
+        extra_kwargs = {'role': {'validators': []}}
 
     def validate(self, attrs):
         request = self.context['request']
         instance = self.instance
+        new_role = attrs.get('role', instance.role if instance else None)
+        if new_role == Role.CURE:
+            other = User.objects.filter(role=Role.CURE).exclude(pk=getattr(instance, 'pk', None)).first()
+            if other:
+                raise serializers.ValidationError(
+                    f'La paroisse a déjà un curé : {other.display_name}. Changez d’abord son rôle.'
+                )
         if instance and instance.pk == request.user.pk:
-            if attrs.get('role', instance.role) != Role.CURE and not instance.is_superuser:
-                raise serializers.ValidationError('Vous ne pouvez pas retirer votre propre rôle de curé.')
+            if new_role not in (Role.ADMIN, Role.CURE) and not instance.is_superuser:
+                raise serializers.ValidationError(
+                    'Vous ne pouvez pas retirer vos propres droits d’administration. Demandez à un autre administrateur.'
+                )
             if attrs.get('is_active') is False:
                 raise serializers.ValidationError('Vous ne pouvez pas désactiver votre propre compte.')
         if instance and instance.is_superuser and not request.user.is_superuser:

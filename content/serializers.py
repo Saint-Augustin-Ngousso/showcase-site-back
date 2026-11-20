@@ -132,10 +132,12 @@ class SectorSerializer(build_serializer(m.Sector)):
 
 class AssociationSerializer(build_serializer(m.Association)):
     platform_name = serializers.CharField(source='platform.name', read_only=True, default='')
+    media_count = serializers.IntegerField(source='media.count', read_only=True)
 
 
 class HomilySerializer(build_serializer(m.Homily)):
     priest_name = serializers.SerializerMethodField()
+    media_count = serializers.IntegerField(source='media.count', read_only=True)
 
     def get_priest_name(self, obj):
         return str(obj.priest) if obj.priest else ''
@@ -161,3 +163,28 @@ class AgendaImportSerializer(serializers.ModelSerializer):
 
     def get_uploaded_by_name(self, obj):
         return obj.uploaded_by.display_name if obj.uploaded_by else ''
+
+
+class MediaItemSerializer(BaseContentSerializer):
+    class Meta:
+        model = m.MediaItem
+        fields = ['id', 'homily', 'association', 'kind', 'file', 'url', 'caption', 'order', 'created_at']
+        read_only_fields = ['created_at']
+
+    def validate(self, attrs):
+        get = lambda name: attrs.get(name, getattr(self.instance, name, None))  # noqa: E731
+        if bool(get('homily')) == bool(get('association')):
+            raise serializers.ValidationError('Le média doit être rattaché à un enseignement ou à une association.')
+        kind = get('kind')
+        if kind == m.MediaItem.Kind.VIDEO and not get('url'):
+            raise serializers.ValidationError({'url': 'Indiquez le lien de la vidéo.'})
+        if kind in (m.MediaItem.Kind.IMAGE, m.MediaItem.Kind.AUDIO) and not get('file') and not get('url'):
+            raise serializers.ValidationError({'file': 'Choisissez un fichier.'})
+        upload = attrs.get('file')
+        if upload and hasattr(upload, 'name'):
+            ext = upload.name.rsplit('.', 1)[-1].lower()
+            if kind == m.MediaItem.Kind.IMAGE and ext not in m.IMAGE_EXTENSIONS:
+                raise serializers.ValidationError({'file': 'Image attendue (jpg, png, webp).'})
+            if kind == m.MediaItem.Kind.AUDIO and ext not in m.AUDIO_EXTENSIONS:
+                raise serializers.ValidationError({'file': 'Fichier audio attendu (mp3, m4a, ogg…).'})
+        return attrs

@@ -12,17 +12,21 @@ class Role(models.TextChoices):
       et des événements qui attendent la validation d'un prêtre.
     - pretre : publie, valide, modifie et supprime tout le contenu éditorial,
       importe le programme PDF, modère les intentions de prière.
-    - cure : tout ce que fait un prêtre, plus la gestion des utilisateurs et de
+    - admin : tout ce que fait un prêtre, plus la gestion des utilisateurs et de
       leurs rôles, et les coordonnées de dons (comptes bancaires, Mobile Money).
+    - cure : les mêmes droits que l'administrateur. Par respect pour la charge,
+      une seule personne peut porter ce rôle (contrainte en base).
     """
 
     PAROISSIEN = 'paroissien', 'Paroissien'
     SECRETARIAT = 'secretariat', 'Secrétariat'
     PRETRE = 'pretre', 'Prêtre'
+    ADMIN = 'admin', 'Administrateur'
     CURE = 'cure', 'Curé'
 
 
-ROLE_RANK = {Role.PAROISSIEN: 0, Role.SECRETARIAT: 1, Role.PRETRE: 2, Role.CURE: 3}
+# Administrateur et curé ont exactement les mêmes droits (rang 3).
+ROLE_RANK = {Role.PAROISSIEN: 0, Role.SECRETARIAT: 1, Role.PRETRE: 2, Role.ADMIN: 3, Role.CURE: 3}
 
 
 class User(AbstractUser):
@@ -34,6 +38,9 @@ class User(AbstractUser):
     class Meta:
         verbose_name = 'utilisateur'
         ordering = ['-date_joined']
+        constraints = [
+            models.UniqueConstraint(fields=['role'], condition=models.Q(role='cure'), name='un_seul_cure'),
+        ]
 
     def __str__(self):
         return self.get_full_name() or self.email
@@ -62,9 +69,16 @@ class User(AbstractUser):
         return self.has_role(Role.PRETRE)
 
     @property
-    def is_cure(self):
-        return self.has_role(Role.CURE)
+    def is_direction(self):
+        """Administrateur ou curé : utilisateurs, rôles, comptes de dons."""
+        return self.has_role(Role.ADMIN)
+
+    @property
+    def is_cure(self):  # compatibilité : droits de direction
+        return self.is_direction
 
     @property
     def effective_role(self):
-        return Role.CURE if self.is_superuser else self.role
+        if self.is_superuser and self.role != Role.CURE:
+            return Role.ADMIN
+        return self.role

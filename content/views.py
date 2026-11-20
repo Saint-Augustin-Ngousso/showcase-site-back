@@ -173,6 +173,32 @@ PhotoViewSet = content_viewset(s.PhotoSerializer, S, filter_fields=('category',)
 DownloadViewSet = content_viewset(s.DownloadSerializer, S)
 
 
+class MediaItemViewSet(ContentViewSet):
+    """Médias d'un enseignement (prêtres) ou d'une association (secrétariat et au-dessus)."""
+
+    serializer_class = s.MediaItemSerializer
+    write_role = S
+    filter_fields = ('homily', 'association', 'kind')
+
+    def _check_parent(self, data):
+        homily = data.get('homily')
+        if homily and not self.is_clergy():
+            raise PermissionDenied('Seul un prêtre peut modifier les médias d’un enseignement.')
+
+    def perform_create(self, serializer):
+        self._check_parent(serializer.validated_data)
+        serializer.save()
+
+    def perform_update(self, serializer):
+        self._check_parent({'homily': serializer.validated_data.get('homily', serializer.instance.homily)})
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        self._check_parent({'homily': instance.homily})
+        instance.file.delete(save=False)
+        instance.delete()
+
+
 class DonationAccountViewSet(ContentViewSet):
     """Coordonnées de dons. Lecture publique des comptes actifs ; écriture par le curé seul."""
 

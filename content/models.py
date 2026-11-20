@@ -9,10 +9,11 @@ Deux familles de modèles :
 from django.conf import settings
 from django.core.validators import FileExtensionValidator
 from django.db import models
+from django.utils import timezone
+from django.utils.text import slugify
 
 DOCUMENT_EXTENSIONS = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'odt', 'ods', 'jpg', 'jpeg', 'png', 'txt']
 AUDIO_EXTENSIONS = ['mp3', 'm4a', 'aac', 'ogg', 'opus', 'wav']
-from django.utils import timezone
 
 
 class Status(models.TextChoices):
@@ -95,6 +96,7 @@ class ParishSettings(models.Model):
     donations_intro = models.TextField('texte d’introduction des dons', blank=True)
 
     logo = models.ImageField(upload_to='parish/', blank=True)
+    hero_image = models.ImageField('image de fond de l’accueil', upload_to='parish/', blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
@@ -269,6 +271,7 @@ class Cev(Ordered):
     sector = models.ForeignKey(Sector, on_delete=models.CASCADE, related_name='cevs', verbose_name='secteur')
     name = models.CharField('nom', max_length=200)
     lead = models.CharField('responsable(s)', max_length=300, blank=True)
+    zone = models.TextField('zone délimitée (rues, repères du quartier)', blank=True)
     meeting = models.CharField('jour et lieu de réunion', max_length=300, blank=True)
     contact = models.CharField('contact (publié avec accord)', max_length=100, blank=True)
 
@@ -312,11 +315,17 @@ class Association(Ordered):
         Platform, null=True, blank=True, on_delete=models.SET_NULL, related_name='associations', verbose_name='plateforme'
     )
     name = models.CharField('nom', max_length=200)
+    slug = models.SlugField('adresse de la page', max_length=220, unique=True, blank=True)
+    summary = models.CharField('présentation courte (carte)', max_length=300, blank=True)
+    description = models.TextField('présentation', blank=True)
     charism = models.TextField('charisme', blank=True)
+    mission = models.TextField('missions', blank=True)
+    history = models.TextField('histoire du groupe', blank=True)
+    patron_saint = models.CharField('saint patron', max_length=200, blank=True)
     meeting = models.CharField('jour et lieu de réunion', max_length=300, blank=True)
     leader = models.CharField('responsable', max_length=200, blank=True)
     chaplain = models.CharField('aumônier', max_length=200, blank=True)
-    photo = models.ImageField(upload_to='associations/', blank=True)
+    photo = models.ImageField('image principale', upload_to='associations/', blank=True)
     is_youth = models.BooleanField('groupe de jeunes', default=False)
 
     class Meta(Ordered.Meta):
@@ -324,6 +333,15 @@ class Association(Ordered):
 
     def __str__(self):
         return self.name
+
+    def save(self, *args, **kwargs):
+        if not self.slug:
+            base = slugify(self.name)[:200] or 'association'
+            slug, n = base, 2
+            while Association.objects.filter(slug=slug).exclude(pk=self.pk).exists():
+                slug, n = f'{base}-{n}', n + 1
+            self.slug = slug
+        super().save(*args, **kwargs)
 
 
 class Choir(Ordered):
@@ -401,8 +419,10 @@ class News(Publishable):
     date = models.DateField(default=timezone.localdate)
     category = models.CharField('catégorie', max_length=100, blank=True)
     text = models.TextField('texte')
-    image = models.ImageField(upload_to='news/', blank=True)
+    image = models.ImageField('photo', upload_to='news/', blank=True)
     pinned = models.BooleanField('épinglée', default=False)
+    publish_on = models.DateField('afficher à partir du', null=True, blank=True)
+    expires_on = models.DateField('afficher jusqu’au', null=True, blank=True)
 
     class Meta:
         verbose_name = 'annonce'
@@ -448,6 +468,7 @@ class Event(Publishable):
     audience = models.CharField('public', max_length=200, blank=True)
     category = models.CharField('catégorie', max_length=20, choices=Category.choices, default=Category.PAROISSE)
     description = models.TextField(blank=True)
+    image = models.ImageField('photo', upload_to='events/', blank=True)
     source = models.ForeignKey(AgendaImport, null=True, blank=True, on_delete=models.SET_NULL, related_name='events')
 
     class Meta:
@@ -465,8 +486,9 @@ class Homily(Publishable):
     )
     date = models.DateField(default=timezone.localdate)
     title = models.CharField('titre', max_length=300)
+    cover = models.ImageField('image principale', upload_to='homilies/covers/', blank=True)
     excerpt = models.TextField('résumé', blank=True)
-    text = models.TextField('texte', blank=True)
+    text = models.TextField('description / texte', blank=True)
     audio = models.FileField(upload_to='homilies/', blank=True, validators=[FileExtensionValidator(AUDIO_EXTENSIONS)])
     video_url = models.URLField('lien vidéo', blank=True)
 
@@ -505,3 +527,38 @@ class Download(Publishable):
 
     def __str__(self):
         return self.title
+
+
+IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp', 'gif']
+
+
+class MediaItem(Ordered):
+    """Image, vidéo ou audio rattaché à un enseignement ou à une association."""
+
+    class Kind(models.TextChoices):
+        IMAGE = 'image', 'Image'
+        VIDEO = 'video', 'Vidéo (lien)'
+        AUDIO = 'audio', 'Audio'
+
+    homily = models.ForeignKey(Homily, null=True, blank=True, on_delete=models.CASCADE, related_name='media')
+    association = models.ForeignKey(Association, null=True, blank=True, on_delete=models.CASCADE, related_name='media')
+    kind = models.CharField('type', max_length=10, choices=Kind.choices, default=Kind.IMAGE)
+    file = models.FileField(
+        'fichier', upload_to='media-items/', blank=True,
+        validators=[FileExtensionValidator(IMAGE_EXTENSIONS + AUDIO_EXTENSIONS)],
+    )
+    url = models.URLField('lien (vidéo YouTube, Facebook…)', blank=True)
+    caption = models.CharField('légende', max_length=300, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta(Ordered.Meta):
+        verbose_name = 'média'
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(homily__isnull=False) | models.Q(association__isnull=False),
+                name='media_rattache',
+            ),
+        ]
+
+    def __str__(self):
+        return self.caption or self.get_kind_display()

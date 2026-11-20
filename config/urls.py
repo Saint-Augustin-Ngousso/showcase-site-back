@@ -35,6 +35,7 @@ router.register('events', content.EventViewSet, basename='event')
 router.register('homilies', content.HomilyViewSet, basename='homily')
 router.register('photos', content.PhotoViewSet, basename='photo')
 router.register('downloads', content.DownloadViewSet, basename='download')
+router.register('media-items', content.MediaItemViewSet, basename='media-item')
 router.register('agenda-imports', content.AgendaImportViewSet, basename='agenda-import')
 
 router.register('intentions', interactions.PrayerIntentionViewSet, basename='intention')
