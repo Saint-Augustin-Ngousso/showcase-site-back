@@ -219,7 +219,7 @@ PHOTOS = [
 
 CONTENT_MODELS = [
     m.Munus, m.Priest, m.MassTime, m.Appointment, m.Sacrament, m.Descent, m.Cev, m.Sector, m.Association, m.Platform,
-    m.Choir, m.Council, m.Commission, m.Prayer, m.FaithQuestion, m.News, m.Event, m.Photo, m.Download, m.Project,
+    m.Choir, m.Council, m.Commission, m.Prayer, m.HistoryChapter, m.FaithQuestion, m.News, m.Event, m.Photo, m.Download, m.Project,
 ]
 
 
@@ -319,8 +319,14 @@ class Command(BaseCommand):
                     news.image.save(image, File(fh), save=False)
             news.save()
 
+        if not m.HistoryChapter.objects.exists():
+            from content.history_text import CHAPTERS, CHAPTERS_EN
+
+            for order, (fr, en) in enumerate(zip(CHAPTERS, CHAPTERS_EN)):
+                m.HistoryChapter.objects.create(order=order, i18n={'en': en}, **fr)
         if photos:
             call_command('ensure_defaults', photos_dir=str(photos), verbosity=0)
+        call_command('load_translations', verbosity=0)
 
         self.stdout.write(self.style.SUCCESS(
             f'Contenu chargé : {m.Event.objects.count()} événements, {m.Cev.objects.count()} CEV, '

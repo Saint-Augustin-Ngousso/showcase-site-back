@@ -269,3 +269,30 @@ class ApiTests(TestCase):
         sector = next(x for x in self.visitor.get('/api/site/').json()['cevSectors'] if x['id'] == 'st-jean')
         self.assertEqual(len(sector['cevs']), 8)
 
+
+    # --- Histoire et traduction ---------------------------------------------------
+    def test_history_three_editable_blocks(self):
+        history = self.visitor.get('/api/site/').json()['history']
+        self.assertEqual(len(history), 3)
+        self.assertIn('1988', history[2]['period'] + history[2]['text'])
+        chapter_id = history[0]['id']
+        self.assertEqual(self.secretariat.patch(f'/api/history/{chapter_id}/', {'title': 'X'}, format='json').status_code, 403)
+        res = self.pretre.patch(f'/api/history/{chapter_id}/', {'title': 'Les origines', 'i18n': {'en': {'title': 'The origins'}}}, format='json')
+        self.assertEqual(res.status_code, 200, res.content)
+        self.assertEqual(self.visitor.get('/api/site/?lang=en').json()['history'][0]['title'], 'The origins')
+
+    def test_english_version_with_french_fallback(self):
+        en = self.visitor.get('/api/site/?lang=en').json()
+        self.assertEqual(en['lang'], 'en')
+        self.assertEqual(en['parish']['slogan'], 'Christian! I pray and I work.')
+        # Contenu sans traduction : reste en français.
+        self.pretre.post('/api/news/', {'title': 'Annonce sans traduction', 'text': 'Texte'}, format='json')
+        titles = [n['title'] for n in self.visitor.get('/api/site/?lang=en').json()['news']]
+        self.assertIn('Annonce sans traduction', titles)
+        # Langue inconnue : français.
+        self.assertEqual(self.visitor.get('/api/site/?lang=de').json()['lang'], 'fr')
+
+    def test_i18n_rejects_unknown_language(self):
+        news = m.News.objects.first()
+        res = self.pretre.patch(f'/api/news/{news.id}/', {'i18n': {'de': {'title': 'Hallo'}}}, format='json')
+        self.assertEqual(res.status_code, 400)

@@ -55,6 +55,29 @@ class BaseContentSerializer(serializers.ModelSerializer):
         user = getattr(obj, 'published_by', None)
         return user.display_name if user else ''
 
+    def validate_i18n(self, value):
+        """Traductions : {"en": {"champ_traduisible": "texte" | ["liste", …]}} uniquement."""
+        allowed = set(getattr(self.Meta.model, 'TRANSLATABLE', ()))
+        if not isinstance(value, dict):
+            raise serializers.ValidationError('Format de traduction invalide.')
+        clean = {}
+        for lang, fields in value.items():
+            if lang not in ('en',) or not isinstance(fields, dict):
+                raise serializers.ValidationError(f'Langue non prise en charge : {lang}.')
+            clean[lang] = {}
+            for field, text in fields.items():
+                if field not in allowed:
+                    continue
+                if isinstance(text, list):
+                    text = [str(t).strip() for t in text if str(t).strip()]
+                elif text is None:
+                    text = ''
+                elif not isinstance(text, str):
+                    raise serializers.ValidationError(f'Traduction invalide pour « {field} ».')
+                if text:
+                    clean[lang][field] = text
+        return clean
+
     def to_internal_value(self, data):
         # Copie superficielle : un QueryDict.copy() ferait un deepcopy des fichiers envoyés.
         if hasattr(data, 'getlist'):
@@ -120,6 +143,7 @@ FaithQuestionSerializer = build_serializer(m.FaithQuestion)
 NewsSerializer = build_serializer(m.News)
 PhotoSerializer = build_serializer(m.Photo)
 DownloadSerializer = build_serializer(m.Download)
+HistoryChapterSerializer = build_serializer(m.HistoryChapter)
 
 
 class PriestSerializer(build_serializer(m.Priest)):

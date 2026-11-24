@@ -171,6 +171,7 @@ EventViewSet = content_viewset(s.EventSerializer, S, filter_fields=('category',)
 HomilyViewSet = content_viewset(s.HomilySerializer, P, filter_fields=('kind', 'priest'), search_fields=('title', 'text'))
 PhotoViewSet = content_viewset(s.PhotoSerializer, S, filter_fields=('category',))
 DownloadViewSet = content_viewset(s.DownloadSerializer, S)
+HistoryChapterViewSet = content_viewset(s.HistoryChapterSerializer, P)
 
 
 class MediaItemViewSet(ContentViewSet):

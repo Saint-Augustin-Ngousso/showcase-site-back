@@ -30,6 +30,27 @@ class Ordered(models.Model):
         ordering = ['order', 'id']
 
 
+class Translatable(models.Model):
+    """Traductions du contenu : {"en": {"champ": "texte anglais", …}}.
+
+    Le français reste la langue de référence ; un champ sans traduction
+    s'affiche en français dans la version anglaise du site.
+    """
+
+    TRANSLATABLE = ()
+    i18n = models.JSONField('traductions', default=dict, blank=True)
+
+    class Meta:
+        abstract = True
+
+    def tr(self, field, lang):
+        if lang and lang != 'fr':
+            value = (self.i18n or {}).get(lang, {}).get(field)
+            if value not in (None, '', []):
+                return value
+        return getattr(self, field)
+
+
 class Publishable(models.Model):
     status = models.CharField('statut', max_length=20, choices=Status.choices, default=Status.DRAFT)
     created_by = models.ForeignKey(
@@ -54,9 +75,10 @@ class Publishable(models.Model):
 # --- Identité de la paroisse ---------------------------------------------------
 
 
-class ParishSettings(models.Model):
+class ParishSettings(Translatable):
     """Fiche unique de la paroisse (une seule ligne, pk=1)."""
 
+    TRANSLATABLE = ('place', 'diocese', 'zone', 'worship_places', 'theme_diocesan', 'theme_parish', 'slogan', 'year_label', 'objective', 'history', 'cure_word', 'landmark', 'transport', 'office_hours', 'church_open', 'youth_chaplain', 'choirs_chaplain', 'choirs_note', 'donations_intro')
     name = models.CharField('nom court', max_length=200, default='Paroisse Saint Augustin')
     full_name = models.CharField('nom complet', max_length=200, default='Paroisse Saint Augustin de Ngousso')
     place = models.CharField('lieu', max_length=200, default='Ngousso, Yaoundé')
@@ -116,9 +138,10 @@ class ParishSettings(models.Model):
         return obj
 
 
-class DonationAccount(Ordered):
+class DonationAccount(Ordered, Translatable):
     """Coordonnées de dons : modifiables uniquement par le curé."""
 
+    TRANSLATABLE = ('label', 'details')
     class Kind(models.TextChoices):
         MOBILE_MONEY = 'mobile_money', 'MTN Mobile Money'
         ORANGE_MONEY = 'orange_money', 'Orange Money'
@@ -144,7 +167,8 @@ class DonationAccount(Ordered):
         return self.label
 
 
-class Project(Ordered):
+class Project(Ordered, Translatable):
+    TRANSLATABLE = ('title', 'text')
     title = models.CharField('titre', max_length=200)
     progress = models.PositiveSmallIntegerField('avancement (%)', default=0)
     text = models.TextField('description', blank=True)
@@ -156,9 +180,10 @@ class Project(Ordered):
         return self.title
 
 
-class Munus(Ordered):
+class Munus(Ordered, Translatable):
     """Un des trois munera du programme pastoral (Enseigner, Sanctifier, Gouverner)."""
 
+    TRANSLATABLE = ('title', 'items')
     slug = models.SlugField(unique=True)
     title = models.CharField('titre', max_length=100)
     items = models.JSONField('éléments', default=list, blank=True)
@@ -174,7 +199,8 @@ class Munus(Ordered):
 # --- Prêtres, horaires, sacrements --------------------------------------------
 
 
-class Priest(Ordered):
+class Priest(Ordered, Translatable):
+    TRANSLATABLE = ('role', 'chaplaincy', 'bio')
     slug = models.SlugField(unique=True)
     title = models.CharField('titre', max_length=50, default='Abbé')
     name = models.CharField('nom', max_length=200)
@@ -196,7 +222,8 @@ class Priest(Ordered):
         return f'{self.title} {self.name}'
 
 
-class MassTime(Ordered):
+class MassTime(Ordered, Translatable):
+    TRANSLATABLE = ('weekdays', 'note')
     class Day(models.TextChoices):
         SUNDAY = 'dimanche', 'Dimanche'
         SATURDAY = 'samedi', 'Samedi (messe anticipée)'
@@ -216,9 +243,10 @@ class MassTime(Ordered):
         return f'{self.get_day_display()} {self.time}'
 
 
-class Appointment(Ordered):
+class Appointment(Ordered, Translatable):
     """Rendez-vous réguliers : confessions, enseignement du mercredi, adoration, permanence…"""
 
+    TRANSLATABLE = ('title', 'days', 'hours', 'place', 'extra')
     slug = models.SlugField(unique=True)
     title = models.CharField('titre', max_length=200)
     days = models.CharField('jours', max_length=200, blank=True)
@@ -233,7 +261,8 @@ class Appointment(Ordered):
         return self.title
 
 
-class Sacrament(Ordered):
+class Sacrament(Ordered, Translatable):
+    TRANSLATABLE = ('title', 'action', 'conditions', 'documents', 'preparation', 'calendar', 'contact')
     slug = models.SlugField(unique=True)
     title = models.CharField('titre', max_length=100)
     action = models.CharField('libellé du bouton', max_length=200)
@@ -253,7 +282,8 @@ class Sacrament(Ordered):
 # --- Secteurs et CEV -----------------------------------------------------------
 
 
-class Sector(Ordered):
+class Sector(Ordered, Translatable):
+    TRANSLATABLE = ('blurb',)
     slug = models.SlugField(unique=True)
     saint = models.CharField('nom du secteur', max_length=100)
     chaplain = models.CharField('aumônier', max_length=200, blank=True)
@@ -267,7 +297,8 @@ class Sector(Ordered):
         return self.saint
 
 
-class Cev(Ordered):
+class Cev(Ordered, Translatable):
+    TRANSLATABLE = ('zone', 'meeting')
     sector = models.ForeignKey(Sector, on_delete=models.CASCADE, related_name='cevs', verbose_name='secteur')
     name = models.CharField('nom', max_length=200)
     lead = models.CharField('responsable(s)', max_length=300, blank=True)
@@ -283,7 +314,8 @@ class Cev(Ordered):
         return self.name
 
 
-class Descent(Ordered):
+class Descent(Ordered, Translatable):
+    TRANSLATABLE = ('period', 'activity')
     sector = models.ForeignKey(Sector, on_delete=models.CASCADE, related_name='descents', verbose_name='secteur')
     period = models.CharField('période', max_length=200)
     activity = models.TextField('activité')
@@ -298,7 +330,8 @@ class Descent(Ordered):
 # --- Mouvements, conseils, commissions ----------------------------------------
 
 
-class Platform(Ordered):
+class Platform(Ordered, Translatable):
+    TRANSLATABLE = ('name', 'subtitle')
     slug = models.SlugField(unique=True)
     name = models.CharField('nom', max_length=200)
     subtitle = models.CharField('sous-titre', max_length=200, blank=True)
@@ -310,7 +343,8 @@ class Platform(Ordered):
         return self.name
 
 
-class Association(Ordered):
+class Association(Ordered, Translatable):
+    TRANSLATABLE = ('summary', 'description', 'charism', 'mission', 'history', 'meeting')
     platform = models.ForeignKey(
         Platform, null=True, blank=True, on_delete=models.SET_NULL, related_name='associations', verbose_name='plateforme'
     )
@@ -344,7 +378,8 @@ class Association(Ordered):
         super().save(*args, **kwargs)
 
 
-class Choir(Ordered):
+class Choir(Ordered, Translatable):
+    TRANSLATABLE = ('masses',)
     name = models.CharField('nom', max_length=200)
     leader = models.CharField('responsable', max_length=200, blank=True)
     masses = models.CharField('messes animées', max_length=300, blank=True)
@@ -356,7 +391,8 @@ class Choir(Ordered):
         return self.name
 
 
-class Council(Ordered):
+class Council(Ordered, Translatable):
+    TRANSLATABLE = ('name', 'role')
     name = models.CharField('nom', max_length=200)
     role = models.TextField('rôle')
     members = models.TextField('membres du bureau', blank=True)
@@ -368,7 +404,8 @@ class Council(Ordered):
         return self.name
 
 
-class Commission(Ordered):
+class Commission(Ordered, Translatable):
+    TRANSLATABLE = ('name', 'note')
     name = models.CharField('nom', max_length=200)
     note = models.TextField('précision', blank=True)
     members = models.TextField('membres', blank=True)
@@ -384,7 +421,8 @@ class Commission(Ordered):
 # --- Foi et prière --------------------------------------------------------------
 
 
-class Prayer(Ordered):
+class Prayer(Ordered, Translatable):
+    TRANSLATABLE = ('title', 'body')
     title = models.CharField('titre', max_length=200)
     body = models.TextField('texte')
 
@@ -395,9 +433,10 @@ class Prayer(Ordered):
         return self.title
 
 
-class FaithQuestion(Ordered, Publishable):
+class FaithQuestion(Ordered, Publishable, Translatable):
     """Questions sur la foi. Celles des visiteurs arrivent « en attente » sans réponse."""
 
+    TRANSLATABLE = ('question', 'answer')
     question = models.TextField()
     answer = models.TextField('réponse', blank=True)
     asked_by = models.CharField('prénom du demandeur', max_length=100, blank=True)
@@ -412,9 +451,10 @@ class FaithQuestion(Ordered, Publishable):
 # --- Contenu publié avec validation -------------------------------------------
 
 
-class News(Publishable):
+class News(Publishable, Translatable):
     """Annonce ou actualité (annonces de la semaine comprises)."""
 
+    TRANSLATABLE = ('title', 'category', 'text')
     title = models.CharField('titre', max_length=300)
     date = models.DateField(default=timezone.localdate)
     category = models.CharField('catégorie', max_length=100, blank=True)
@@ -451,7 +491,8 @@ class AgendaImport(models.Model):
         return self.original_name or self.file.name
 
 
-class Event(Publishable):
+class Event(Publishable, Translatable):
+    TRANSLATABLE = ('title', 'time', 'place', 'audience', 'description')
     class Category(models.TextChoices):
         PAROISSE = 'paroisse', 'Paroisse'
         RECOLLECTION = 'recollection', 'Récollection'
@@ -479,7 +520,8 @@ class Event(Publishable):
         return f'{self.date} — {self.title}'
 
 
-class Homily(Publishable):
+class Homily(Publishable, Translatable):
+    TRANSLATABLE = ('title', 'excerpt', 'text')
     priest = models.ForeignKey(Priest, null=True, blank=True, on_delete=models.SET_NULL, verbose_name='prêtre')
     kind = models.CharField(
         'type', max_length=20, choices=[('homelie', 'Homélie'), ('enseignement', 'Enseignement du mercredi')], default='homelie'
@@ -501,7 +543,8 @@ class Homily(Publishable):
         return self.title
 
 
-class Photo(Ordered, Publishable):
+class Photo(Ordered, Publishable, Translatable):
+    TRANSLATABLE = ('alt', 'caption', 'category')
     image = models.ImageField(upload_to='gallery/')
     alt = models.CharField('description de l’image', max_length=300, blank=True)
     caption = models.CharField('légende', max_length=300, blank=True)
@@ -515,7 +558,8 @@ class Photo(Ordered, Publishable):
         return self.caption or self.image.name
 
 
-class Download(Publishable):
+class Download(Publishable, Translatable):
+    TRANSLATABLE = ('title', 'type_label')
     title = models.CharField('titre', max_length=300)
     file = models.FileField(upload_to='documents/', blank=True, validators=[FileExtensionValidator(DOCUMENT_EXTENSIONS)])
     type_label = models.CharField('type affiché', max_length=100, blank=True)
@@ -532,9 +576,10 @@ class Download(Publishable):
 IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp', 'gif']
 
 
-class MediaItem(Ordered):
+class MediaItem(Ordered, Translatable):
     """Image, vidéo ou audio rattaché à un enseignement ou à une association."""
 
+    TRANSLATABLE = ('caption',)
     class Kind(models.TextChoices):
         IMAGE = 'image', 'Image'
         VIDEO = 'video', 'Vidéo (lien)'
@@ -562,3 +607,20 @@ class MediaItem(Ordered):
 
     def __str__(self):
         return self.caption or self.get_kind_display()
+
+
+class HistoryChapter(Ordered, Translatable):
+    """Un bloc de l'histoire de la paroisse (page « La paroisse »)."""
+
+    TRANSLATABLE = ('period', 'title', 'text')
+    period = models.CharField('période', max_length=100, blank=True)
+    title = models.CharField('titre', max_length=200)
+    text = models.TextField('texte')
+    image = models.ImageField('image', upload_to='history/', blank=True)
+
+    class Meta(Ordered.Meta):
+        verbose_name = 'étape de l’histoire'
+        verbose_name_plural = 'histoire de la paroisse'
+
+    def __str__(self):
+        return self.title
