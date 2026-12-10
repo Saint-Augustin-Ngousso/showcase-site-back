@@ -577,20 +577,21 @@ IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp', 'gif']
 
 
 class MediaItem(Ordered, Translatable):
-    """Image, vidéo ou audio rattaché à un enseignement ou à une association."""
+    """Image, vidéo, audio ou PDF rattaché à un enseignement ou à une association."""
 
     TRANSLATABLE = ('caption',)
     class Kind(models.TextChoices):
         IMAGE = 'image', 'Image'
         VIDEO = 'video', 'Vidéo (lien)'
         AUDIO = 'audio', 'Audio'
+        PDF = 'pdf', 'Document PDF'
 
     homily = models.ForeignKey(Homily, null=True, blank=True, on_delete=models.CASCADE, related_name='media')
     association = models.ForeignKey(Association, null=True, blank=True, on_delete=models.CASCADE, related_name='media')
     kind = models.CharField('type', max_length=10, choices=Kind.choices, default=Kind.IMAGE)
     file = models.FileField(
         'fichier', upload_to='media-items/', blank=True,
-        validators=[FileExtensionValidator(IMAGE_EXTENSIONS + AUDIO_EXTENSIONS)],
+        validators=[FileExtensionValidator(IMAGE_EXTENSIONS + AUDIO_EXTENSIONS + ['pdf'])],
     )
     url = models.URLField('lien (vidéo YouTube, Facebook…)', blank=True)
     caption = models.CharField('légende', max_length=300, blank=True)

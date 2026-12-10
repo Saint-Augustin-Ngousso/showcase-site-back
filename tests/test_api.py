@@ -215,7 +215,9 @@ class ApiTests(TestCase):
         self.assertEqual(res.status_code, 400)
         self.assertIn('déjà un curé', str(res.json()))
         # Après avoir changé le rôle du curé actuel, le titre peut être transmis.
-        self.assertEqual(self.admin.patch(f'/api/users/{self.cure.user.id}/', {'role': 'pretre'}, format='json').status_code, 200)
+        fiche = m.Priest.objects.get(slug='landry').id
+        res = self.admin.patch(f'/api/users/{self.cure.user.id}/', {'role': 'pretre', 'priest': fiche}, format='json')
+        self.assertEqual(res.status_code, 200, res.content)
         self.assertEqual(self.admin.patch(f'/api/users/{target.id}/', {'role': 'cure'}, format='json').status_code, 200)
 
     def test_admin_cannot_drop_own_rights(self):
@@ -296,3 +298,71 @@ class ApiTests(TestCase):
         news = m.News.objects.first()
         res = self.pretre.patch(f'/api/news/{news.id}/', {'i18n': {'de': {'title': 'Hallo'}}}, format='json')
         self.assertEqual(res.status_code, 400)
+
+    # --- Prêtres : fiche reliée au compte, droits limités ----------------------
+    def test_priest_role_requires_existing_priest_name(self):
+        target = self.paroissien.user
+        res = self.admin.patch(f'/api/users/{target.id}/', {'role': 'pretre'}, format='json')
+        self.assertEqual(res.status_code, 400)
+        self.assertIn('priest', res.json())
+        fiche = m.Priest.objects.get(slug='malik')
+        res = self.admin.patch(f'/api/users/{target.id}/', {'role': 'pretre', 'priest': fiche.id}, format='json')
+        self.assertEqual(res.status_code, 200, res.content)
+        self.assertEqual(res.json()['priest_name'], str(fiche))
+        fiche.refresh_from_db()
+        self.assertEqual(fiche.user, target)
+        # La même fiche ne peut pas être donnée à un second compte.
+        other = self.secretariat.user
+        res = self.cure.patch(f'/api/users/{other.id}/', {'role': 'pretre', 'priest': fiche.id}, format='json')
+        self.assertEqual(res.status_code, 400)
+        self.assertIn('déjà reliée', str(res.json()))
+        # Retirer le rôle de prêtre détache la fiche.
+        res = self.admin.patch(f'/api/users/{target.id}/', {'role': 'paroissien'}, format='json')
+        self.assertEqual(res.status_code, 200)
+        fiche.refresh_from_db()
+        self.assertIsNone(fiche.user)
+
+    def test_priest_cannot_manage_users_roles_or_priest_list(self):
+        target = self.paroissien.user
+        self.assertEqual(self.pretre.get('/api/users/').status_code, 403)
+        self.assertEqual(self.pretre.patch(f'/api/users/{target.id}/', {'role': 'admin'}, format='json').status_code, 403)
+        self.assertEqual(self.pretre.patch(f'/api/users/{self.pretre.user.id}/', {'role': 'admin'}, format='json').status_code, 403)
+        fiche = m.Priest.objects.get(slug='malik')
+        self.assertEqual(self.pretre.patch(f'/api/priests/{fiche.id}/', {'name': 'X'}, format='json').status_code, 403)
+        self.assertEqual(self.pretre.post('/api/priests/', {'slug': 'x', 'name': 'X', 'role': 'Vicaire'}, format='json').status_code, 403)
+        self.assertEqual(self.pretre.delete(f'/api/priests/{fiche.id}/').status_code, 403)
+        target.refresh_from_db()
+        self.assertEqual(target.role, Role.PAROISSIEN)
+        # L'administrateur garde la main sur les fiches, mais le lien au compte ne passe pas par là.
+        res = self.admin.patch(f'/api/priests/{fiche.id}/', {'role': 'Vicaire paroissial', 'user': target.id}, format='json')
+        self.assertEqual(res.status_code, 200, res.content)
+        fiche.refresh_from_db()
+        self.assertIsNone(fiche.user)
+
+    def test_priest_keeps_editorial_rights(self):
+        res = self.pretre.post('/api/news/', {'title': 'Annonce', 'text': 'Texte'}, format='json')
+        self.assertEqual(res.status_code, 201)
+        self.assertEqual(res.json()['status'], 'published')
+
+    # --- Enseignements du mercredi : documents PDF -------------------------------
+    def test_teaching_accepts_pdf_documents(self):
+        res = self.pretre.post('/api/homilies/', {'kind': 'enseignement', 'title': 'La prière', 'date': '2026-12-16'}, format='json')
+        self.assertEqual(res.status_code, 201, res.content)
+        homily = res.json()['id']
+        pdf = SimpleUploadedFile('enseignement.pdf', b'%PDF-1.4\n%%EOF', content_type='application/pdf')
+        res = self.pretre.post('/api/media-items/', {'homily': homily, 'kind': 'pdf', 'file': pdf, 'caption': 'Texte'}, format='multipart')
+        self.assertEqual(res.status_code, 201, res.content)
+        media = self.visitor.get('/api/site/').json()['homilies'][0]['media']
+        self.assertEqual(media[0]['kind'], 'pdf')
+        self.assertTrue(media[0]['src'].endswith('.pdf'))
+        # Mauvais type de fichier, ou PDF déguisé en image : refusés.
+        bad = SimpleUploadedFile('notes.mp3', b'x', content_type='audio/mpeg')
+        res = self.pretre.post('/api/media-items/', {'homily': homily, 'kind': 'pdf', 'file': bad}, format='multipart')
+        self.assertEqual(res.status_code, 400)
+        pdf2 = SimpleUploadedFile('a.pdf', b'%PDF-1.4', content_type='application/pdf')
+        res = self.pretre.post('/api/media-items/', {'homily': homily, 'kind': 'image', 'file': pdf2}, format='multipart')
+        self.assertEqual(res.status_code, 400)
+        # Le secrétariat ne touche pas aux enseignements.
+        pdf3 = SimpleUploadedFile('b.pdf', b'%PDF-1.4', content_type='application/pdf')
+        res = self.secretariat.post('/api/media-items/', {'homily': homily, 'kind': 'pdf', 'file': pdf3}, format='multipart')
+        self.assertEqual(res.status_code, 403)

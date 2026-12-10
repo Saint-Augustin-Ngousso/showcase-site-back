@@ -146,7 +146,8 @@ DownloadSerializer = build_serializer(m.Download)
 HistoryChapterSerializer = build_serializer(m.HistoryChapter)
 
 
-class PriestSerializer(build_serializer(m.Priest)):
+class PriestSerializer(build_serializer(m.Priest, extra_read_only=['user'])):
+    # Le lien fiche ↔ compte se fait uniquement depuis « Utilisateurs et rôles ».
     user_email = serializers.EmailField(source='user.email', read_only=True, default='')
 
 
@@ -202,6 +203,8 @@ class MediaItemSerializer(BaseContentSerializer):
         kind = get('kind')
         if kind == m.MediaItem.Kind.VIDEO and not get('url'):
             raise serializers.ValidationError({'url': 'Indiquez le lien de la vidéo.'})
+        if kind == m.MediaItem.Kind.PDF and not get('file'):
+            raise serializers.ValidationError({'file': 'Choisissez un fichier PDF.'})
         if kind in (m.MediaItem.Kind.IMAGE, m.MediaItem.Kind.AUDIO) and not get('file') and not get('url'):
             raise serializers.ValidationError({'file': 'Choisissez un fichier.'})
         upload = attrs.get('file')
@@ -211,4 +214,8 @@ class MediaItemSerializer(BaseContentSerializer):
                 raise serializers.ValidationError({'file': 'Image attendue (jpg, png, webp).'})
             if kind == m.MediaItem.Kind.AUDIO and ext not in m.AUDIO_EXTENSIONS:
                 raise serializers.ValidationError({'file': 'Fichier audio attendu (mp3, m4a, ogg…).'})
+            if kind == m.MediaItem.Kind.PDF and ext != 'pdf':
+                raise serializers.ValidationError({'file': 'Fichier PDF attendu.'})
+            if ext == 'pdf' and kind != m.MediaItem.Kind.PDF:
+                raise serializers.ValidationError({'file': 'Un PDF doit être ajouté comme « Document PDF ».'})
         return attrs

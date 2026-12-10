@@ -122,6 +122,9 @@ REST_FRAMEWORK = {
         'auth': '60/hour',
     },
     'DEFAULT_PAGINATION_CLASS': None,
+    # Pas d'interface « navigable » de l'API en production : JSON seulement.
+    'DEFAULT_RENDERER_CLASSES': ['rest_framework.renderers.JSONRenderer']
+    + (['rest_framework.renderers.BrowsableAPIRenderer'] if DEBUG else []),
     # Derrière Nginx : l'IP réelle du visiteur est lue dans X-Forwarded-For (anti-spam par IP).
     'NUM_PROXIES': int(os.getenv('NUM_PROXIES', '0')) or None,
 }

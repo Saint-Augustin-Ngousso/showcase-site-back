@@ -152,7 +152,8 @@ S, P, C = Role.SECRETARIAT, Role.PRETRE, Role.CURE
 
 ProjectViewSet = content_viewset(s.ProjectSerializer, P)
 MunusViewSet = content_viewset(s.MunusSerializer, P)
-PriestViewSet = content_viewset(s.PriestSerializer, P)
+# Les fiches des prêtres (noms, fonctions, lien avec un compte) sont gérées par l'administrateur et le curé.
+PriestViewSet = content_viewset(s.PriestSerializer, Role.ADMIN)
 MassTimeViewSet = content_viewset(s.MassTimeSerializer, S, filter_fields=('day',))
 AppointmentViewSet = content_viewset(s.AppointmentSerializer, S)
 SacramentViewSet = content_viewset(s.SacramentSerializer, S)
