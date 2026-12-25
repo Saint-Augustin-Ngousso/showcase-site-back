@@ -59,13 +59,14 @@ class Testimonial(models.Model):
 
 
 class ContactRequest(models.Model):
-    """Demande envoyée depuis un formulaire : secrétariat, sacrement, prêtre, bénévolat."""
+    """Demande envoyée depuis un formulaire : secrétariat, sacrement, prêtre, bénévolat, sujet d’enseignement."""
 
     class Kind(models.TextChoices):
         SECRETARIAT = 'secretariat', 'Message au secrétariat'
         SACREMENT = 'sacrement', 'Demande de sacrement'
         PRETRE = 'pretre', 'Parler à un prêtre'
         BENEVOLAT = 'benevolat', 'Rejoindre un mouvement'
+        ENSEIGNEMENT = 'enseignement', 'Demande d’enseignement'
 
     class State(models.TextChoices):
         NEW = 'new', 'Nouvelle'
@@ -74,7 +75,7 @@ class ContactRequest(models.Model):
 
     kind = models.CharField('type', max_length=20, choices=Kind.choices)
     name = models.CharField('prénom', max_length=150)
-    contact = models.CharField('contact', max_length=200)
+    contact = models.CharField('contact', max_length=200, blank=True)
     subject = models.CharField('objet', max_length=200, blank=True)
     message = models.TextField()
     extra = models.JSONField(default=dict, blank=True)

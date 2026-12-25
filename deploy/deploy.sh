@@ -44,6 +44,7 @@ paroisse-manage collectstatic --noinput -v 0
 paroisse-manage seed_content --photos-dir $APP/seed/photos
 paroisse-manage ensure_defaults --photos-dir $APP/seed/photos
 paroisse-manage load_translations
+paroisse-manage complete_content
 
 echo "==> Front-end"
 rm -rf frontend.new && mkdir frontend.new && tar -xzf /tmp/frontend.tgz -C frontend.new

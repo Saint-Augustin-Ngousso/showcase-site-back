@@ -46,6 +46,7 @@ router.register('requests', interactions.ContactRequestViewSet, basename='reques
 api = [
     path('health/', lambda request: JsonResponse({'ok': True})),
     path('site/', content.site_payload),
+    path('partage/enseignements/<int:pk>/', content.share_homily),
     path('settings/', content.ParishSettingsView.as_view()),
     path('dashboard/', interactions.dashboard),
     path('faith-questions/ask/', interactions.ask_faith_question),

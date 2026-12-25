@@ -150,7 +150,14 @@ class ContactRequestViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, mixi
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         user = request.user if request.user.is_authenticated else None
-        serializer.save(user=user)
+        extra = {}
+        if serializer.validated_data.get('kind') == ContactRequest.Kind.ENSEIGNEMENT:
+            # Une demande d'enseignement est signée : on sait qui la fait.
+            if not user:
+                return Response({'detail': 'Connectez-vous pour proposer un sujet d’enseignement.'},
+                                status=status.HTTP_401_UNAUTHORIZED)
+            extra = {'name': user.display_name, 'contact': serializer.validated_data.get('contact') or user.email}
+        serializer.save(user=user, **extra)
         # Le visiteur ne reçoit qu'un accusé de réception, jamais le contenu des autres demandes.
         return Response({'id': serializer.instance.id, 'ok': True}, status=status.HTTP_201_CREATED)
 

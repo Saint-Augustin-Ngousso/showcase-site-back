@@ -1,4 +1,6 @@
 from django.db import transaction
+from django.http import Http404, HttpResponse
+from django.utils.html import escape
 from django.utils import timezone
 from rest_framework import mixins, parsers, status, viewsets
 from rest_framework.decorators import action, api_view, permission_classes
@@ -379,3 +381,38 @@ class AgendaImportViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixi
         record.applied_at = timezone.now()
         record.save()
         return {'created': created, 'updated': updated, 'errors': errors, 'status': target_status}
+
+
+SHARE_PAGE = """<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8">
+<title>{title}</title>
+<meta name="description" content="{description}">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="{site}">
+<meta property="og:title" content="{title}">
+<meta property="og:description" content="{description}">
+<meta property="og:url" content="{url}">
+<meta property="og:image" content="{image}">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="{url}">
+<meta http-equiv="refresh" content="0; url={url}">
+</head><body><p><a href="{url}">{title}</a></p></body></html>"""
+
+
+def share_homily(request, pk):
+    """Lien à partager (WhatsApp, Facebook) : aperçu avec titre, résumé et image, puis redirection vers la page."""
+    homily = m.Homily.objects.filter(pk=pk, status=m.Status.PUBLISHED).first()
+    if not homily:
+        raise Http404
+    parish = m.ParishSettings.load()
+    image = homily.cover or parish.hero_image or parish.logo
+    kind = 'Enseignement' if homily.kind == 'enseignement' else 'Homélie'
+    description = homily.excerpt or homily.text[:200] or f'{kind} — {parish.full_name}'
+    html = SHARE_PAGE.format(
+        title=escape(f'{homily.title} · {kind}'),
+        description=escape(description.replace('\n', ' ').strip()),
+        site=escape(parish.full_name),
+        url=escape(request.build_absolute_uri(f'/foi/enseignements/{homily.pk}')),
+        image=escape(request.build_absolute_uri(image.url)) if image else '',
+    )
+    return HttpResponse(html)
