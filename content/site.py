@@ -66,7 +66,8 @@ def build_site_payload(request=None, lang=None):
     photos = [
         {'id': ph.id, 'src': _url(request, ph.image), 'alt': T(ph, 'alt'), 'caption': T(ph, 'caption'),
          'category': T(ph, 'category'), 'isHero': ph.is_hero}
-        for ph in m.Photo.objects.filter(status=published)
+        # Les photos d'une activité de mouvement suivent le statut de l'activité.
+        for ph in m.Photo.objects.filter(Q(status=published, news__isnull=True) | Q(news__status=published))
     ]
     hero = next((ph for ph in photos if ph['isHero']), photos[0] if photos else None)
     if p.hero_image:
@@ -119,6 +120,7 @@ def build_site_payload(request=None, lang=None):
             'launchDate': p.launch_date.isoformat() if p.launch_date else '',
             'history': T(p, 'history'),
             'cureWord': T(p, 'cure_word'),
+            'weeklyRhythm': T(p, 'weekly_rhythm'),
             'donationsIntro': T(p, 'donations_intro'),
             'logo': _url(request, p.logo),
             'heroImage': _url(request, p.hero_image),
@@ -187,13 +189,16 @@ def build_site_payload(request=None, lang=None):
         'heroPhoto': hero,
         'news': [
             {'slug': str(x.id), 'date': x.date.isoformat(), 'category': T(x, 'category'), 'title': T(x, 'title'),
-             'image': _url(request, x.image), 'text': T(x, 'text'), 'pinned': x.pinned,
+             'image': _url(request, x.image) or next((_url(request, ph.image) for ph in x.photos.all()), ''),
+             'text': T(x, 'text'), 'pinned': x.pinned,
+             'association': x.association.slug if x.association else None,
+             'photos': [_url(request, ph.image) for ph in x.photos.all()],
              'publishOn': x.publish_on.isoformat() if x.publish_on else None,
              'expiresOn': x.expires_on.isoformat() if x.expires_on else None}
             # Fenêtre d'affichage : à partir de « publish_on », jusqu'à « expires_on » inclus.
-            for x in m.News.objects.filter(status=published)
+            for x in m.News.objects.filter(status=published).select_related('association').prefetch_related('photos')
             .filter(Q(publish_on__isnull=True) | Q(publish_on__lte=today))
-            .filter(Q(expires_on__isnull=True) | Q(expires_on__gte=today))[:30]
+            .filter(Q(expires_on__isnull=True) | Q(expires_on__gte=today))[:60]
         ],
         'events': [
             {'id': x.id, 'date': x.date.isoformat(), 'dateEnd': x.date_end.isoformat() if x.date_end else None,
@@ -206,7 +211,8 @@ def build_site_payload(request=None, lang=None):
              'title': T(x, 'title'), 'cover': _url(request, x.cover), 'excerpt': T(x, 'excerpt'), 'text': T(x, 'text'),
              'audio': _url(request, x.audio), 'videoUrl': x.video_url,
              'media': [media(item) for item in x.media.all()]}
-            for x in m.Homily.objects.filter(status=published).select_related('priest').prefetch_related('media')[:50]
+            # Un enseignement publié à l'avance n'apparaît qu'à sa date.
+            for x in m.Homily.objects.filter(status=published, date__lte=today).select_related('priest').prefetch_related('media')[:50]
         ],
         'faithQuestions': [
             {'q': T(x, 'question'), 'a': T(x, 'answer')}

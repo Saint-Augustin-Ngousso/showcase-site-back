@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from content.models import Priest
+from content.models import Association, Priest
 
 from .models import Role, User
 
@@ -13,10 +13,16 @@ class MeSerializer(serializers.ModelSerializer):
     role = serializers.CharField(source='effective_role', read_only=True)
     role_label = serializers.SerializerMethodField()
     permissions = serializers.SerializerMethodField()
+    association = serializers.SerializerMethodField()
 
     class Meta:
         model = User
-        fields = ['id', 'email', 'name', 'first_name', 'last_name', 'avatar_url', 'role', 'role_label', 'permissions']
+        fields = ['id', 'email', 'name', 'first_name', 'last_name', 'avatar_url', 'role', 'role_label', 'permissions',
+                  'association']
+
+    def get_association(self, obj):
+        a = obj.association
+        return {'id': a.id, 'name': a.name, 'slug': a.slug} if a else None
 
     def get_role_label(self, obj):
         return Role(obj.effective_role).label
@@ -38,11 +44,12 @@ class UserAdminSerializer(serializers.ModelSerializer):
         source='priest_profile', queryset=Priest.objects.all(), required=False, allow_null=True
     )
     priest_name = serializers.SerializerMethodField()
+    association = serializers.PrimaryKeyRelatedField(queryset=Association.objects.all(), required=False, allow_null=True)
 
     class Meta:
         model = User
         fields = [
-            'id', 'email', 'name', 'avatar_url', 'role', 'priest', 'priest_name',
+            'id', 'email', 'name', 'avatar_url', 'role', 'priest', 'priest_name', 'association',
             'is_active', 'is_superuser', 'date_joined', 'last_login',
         ]
         read_only_fields = ['id', 'email', 'name', 'avatar_url', 'is_superuser', 'date_joined', 'last_login']

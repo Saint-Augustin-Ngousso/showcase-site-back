@@ -5,7 +5,7 @@ from django.utils import timezone
 from rest_framework import mixins, parsers, status, viewsets
 from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.exceptions import PermissionDenied, ValidationError
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -401,7 +401,7 @@ SHARE_PAGE = """<!DOCTYPE html>
 
 def share_homily(request, pk):
     """Lien à partager (WhatsApp, Facebook) : aperçu avec titre, résumé et image, puis redirection vers la page."""
-    homily = m.Homily.objects.filter(pk=pk, status=m.Status.PUBLISHED).first()
+    homily = m.Homily.objects.filter(pk=pk, status=m.Status.PUBLISHED, date__lte=timezone.localdate()).first()
     if not homily:
         raise Http404
     parish = m.ParishSettings.load()
@@ -416,3 +416,63 @@ def share_homily(request, pk):
         image=escape(request.build_absolute_uri(image.url)) if image else '',
     )
     return HttpResponse(html)
+
+
+IMAGE_EXTENSIONS = ('.jpg', '.jpeg', '.png', '.webp')
+
+
+class ActivityViewSet(mixins.ListModelMixin, mixins.CreateModelMixin, mixins.DestroyModelMixin, viewsets.GenericViewSet):
+    """Activités des mouvements, publiées depuis la page « Mon mouvement ».
+
+    Le responsable d'un mouvement envoie un titre, un texte et des photos ; l'activité
+    attend la validation d'un prêtre (rubrique Annonces), puis ses photos entrent
+    d'elles-mêmes dans la galerie, classées au nom du mouvement.
+    """
+
+    permission_classes = [IsAuthenticated]
+    parser_classes = [parsers.MultiPartParser, parsers.FormParser]
+
+    def get_queryset(self):
+        qs = m.News.objects.filter(association__isnull=False).select_related('association').prefetch_related('photos')
+        if user_has(self.request, Role.PRETRE):
+            return qs
+        return qs.filter(association_id=self.request.user.association_id) if self.request.user.association_id else qs.none()
+
+    def _row(self, news):
+        return {'id': news.id, 'title': news.title, 'date': news.date.isoformat(), 'text': news.text,
+                'status': news.status, 'status_label': news.get_status_display(), 'association': news.association.name,
+                'photos': [self.request.build_absolute_uri(ph.image.url) for ph in news.photos.all()]}
+
+    def list(self, request, *args, **kwargs):
+        return Response([self._row(n) for n in self.get_queryset()[:50]])
+
+    def create(self, request, *args, **kwargs):
+        association = request.user.association
+        if not association:
+            raise PermissionDenied('Votre compte n’est relié à aucun mouvement. Demandez-le à l’administrateur.')
+        title = (request.data.get('title') or '').strip()[:300]
+        text = (request.data.get('text') or '').strip()[:5000]
+        images = request.FILES.getlist('images')
+        if not title or not text:
+            raise ValidationError('Le titre et le texte sont obligatoires.')
+        if len(images) > 12 or any(not img.name.lower().endswith(IMAGE_EXTENSIONS) for img in images):
+            raise ValidationError('Jusqu’à 12 photos, au format JPG, PNG ou WebP.')
+        clergy = user_has(request, Role.PRETRE)
+        with transaction.atomic():
+            news = m.News.objects.create(
+                title=title, text=text, date=request.data.get('date') or timezone.localdate(), category=association.name,
+                association=association, created_by=request.user,
+                status=m.Status.PUBLISHED if clergy else m.Status.PENDING,
+                published_at=timezone.now() if clergy else None,
+            )
+            for i, img in enumerate(images):
+                m.Photo.objects.create(image=img, news=news, caption=title, alt=f'{association.name} — {title}',
+                                       category=association.name, order=1000 + i, status=news.status,
+                                       created_by=request.user)
+        return Response(self._row(news), status=status.HTTP_201_CREATED)
+
+    def perform_destroy(self, instance):
+        # Le responsable peut retirer une activité tant qu'elle n'est pas publiée.
+        if instance.status == m.Status.PUBLISHED and not user_has(self.request, Role.PRETRE):
+            raise PermissionDenied('Une activité publiée ne peut être retirée que par un prêtre.')
+        instance.delete()

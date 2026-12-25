@@ -34,6 +34,11 @@ class User(AbstractUser):
     role = models.CharField(max_length=20, choices=Role.choices, default=Role.PAROISSIEN)
     google_sub = models.CharField(max_length=255, unique=True, null=True, blank=True)
     avatar_url = models.URLField(max_length=500, blank=True)
+    # Responsable d'un mouvement : peut proposer les activités de ce mouvement (page « Mon mouvement »).
+    association = models.ForeignKey(
+        'content.Association', null=True, blank=True, on_delete=models.SET_NULL, related_name='responsables',
+        verbose_name='mouvement dont il est responsable',
+    )
 
     class Meta:
         verbose_name = 'utilisateur'

@@ -78,7 +78,7 @@ class Publishable(models.Model):
 class ParishSettings(Translatable):
     """Fiche unique de la paroisse (une seule ligne, pk=1)."""
 
-    TRANSLATABLE = ('place', 'diocese', 'zone', 'worship_places', 'theme_diocesan', 'theme_parish', 'slogan', 'year_label', 'objective', 'history', 'cure_word', 'landmark', 'transport', 'office_hours', 'church_open', 'youth_chaplain', 'choirs_chaplain', 'choirs_note', 'donations_intro')
+    TRANSLATABLE = ('place', 'diocese', 'zone', 'worship_places', 'theme_diocesan', 'theme_parish', 'slogan', 'year_label', 'objective', 'history', 'cure_word', 'weekly_rhythm', 'landmark', 'transport', 'office_hours', 'church_open', 'youth_chaplain', 'choirs_chaplain', 'choirs_note', 'donations_intro')
     name = models.CharField('nom court', max_length=200, default='Paroisse Saint Augustin')
     full_name = models.CharField('nom complet', max_length=200, default='Paroisse Saint Augustin de Ngousso')
     place = models.CharField('lieu', max_length=200, default='Ngousso, Yaoundé')
@@ -95,6 +95,7 @@ class ParishSettings(Translatable):
 
     history = models.TextField('historique', blank=True)
     cure_word = models.TextField('mot du curé', blank=True)
+    weekly_rhythm = models.JSONField('rendez-vous de la semaine', default=list, blank=True)
 
     address = models.CharField('adresse', max_length=300, blank=True)
     landmark = models.CharField('repère d’accès', max_length=300, blank=True)
@@ -463,6 +464,10 @@ class News(Publishable, Translatable):
     pinned = models.BooleanField('épinglée', default=False)
     publish_on = models.DateField('afficher à partir du', null=True, blank=True)
     expires_on = models.DateField('afficher jusqu’au', null=True, blank=True)
+    # Activité publiée par le responsable d'un mouvement : ses photos vont dans la galerie.
+    association = models.ForeignKey(
+        'Association', null=True, blank=True, on_delete=models.SET_NULL, related_name='activities', verbose_name='mouvement'
+    )
 
     class Meta:
         verbose_name = 'annonce'
@@ -470,6 +475,11 @@ class News(Publishable, Translatable):
 
     def __str__(self):
         return self.title
+
+    def save(self, *args, **kwargs):
+        super().save(*args, **kwargs)
+        # Les photos d'une activité suivent sa validation (galerie).
+        self.photos.exclude(status=self.status).update(status=self.status)
 
 
 class AgendaImport(models.Model):
@@ -550,6 +560,8 @@ class Photo(Ordered, Publishable, Translatable):
     caption = models.CharField('légende', max_length=300, blank=True)
     category = models.CharField('catégorie', max_length=100, blank=True)
     is_hero = models.BooleanField('image d’accueil', default=False)
+    # Photo d'une activité de mouvement : visible quand l'activité est publiée.
+    news = models.ForeignKey(News, null=True, blank=True, on_delete=models.CASCADE, related_name='photos')
 
     class Meta(Ordered.Meta):
         verbose_name = 'photo'

@@ -282,6 +282,11 @@ class Command(BaseCommand):
     def parish(self):
         p = m.ParishSettings.load()
         self.fill(p, 'cure_word', CURE_WORD, CURE_WORD_EN)
+        self.fill(p, 'weekly_rhythm',
+                  ['Mercredi : l’enseignement de la semaine', 'Jeudi : une question sur la foi',
+                   'Dimanche : l’homélie'],
+                  ['Wednesday: the teaching of the week', 'Thursday: a question about the faith',
+                   'Sunday: the homily'])
         self.fill(p, 'landmark', 'Ngousso, Yaoundé', 'Ngousso, Yaoundé',
                   old=('Ngousso, Yaoundé — localisation précise à confirmer',))
         self.fill(p, 'transport', 'En taxi ou en moto-taxi, demandez la paroisse catholique Saint-Augustin de Ngousso.',
