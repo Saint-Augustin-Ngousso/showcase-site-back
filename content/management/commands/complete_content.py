@@ -30,7 +30,7 @@ CURE_WORD_EN = (
     "May your visit here always bring you closer to the altar of the Lord and to fraternal life."
 )
 
-RECOLLECTION_PLACE = ('Église Saint-Augustin de Ngousso', 'Saint Augustine Church, Ngousso')
+RECOLLECTION_PLACE = ('Paroisse Saint-Augustin de Ngousso', 'Saint Augustine Parish, Ngousso')
 
 # (nom, saint patron, résumé, présentation, charisme, missions)
 ASSOCIATIONS = {
@@ -165,11 +165,11 @@ ASSOCIATIONS = {
     ),
     'ACF': (
         'Sainte Famille',
-        'Action Catholique des Familles : des foyers chrétiens qui veulent vivre l’Évangile au quotidien et le faire '
-        'rayonner autour d’eux.',
-        'L’ACF réunit des couples et des familles qui se soutiennent pour vivre leur mariage et leur vie de famille '
-        'selon l’Évangile. Selon la démarche de l’Action catholique, les membres regardent ensemble leur vie, la '
-        'confrontent à la Parole de Dieu et passent à l’action.',
+        'Association Chrétienne des Foyers : des couples et des familles qui veulent vivre l’Évangile au cœur de leur '
+        'foyer et le faire rayonner autour d’eux.',
+        'L’Association Chrétienne des Foyers réunit des couples mariés et leurs familles. Les membres se soutiennent pour '
+        'vivre la fidélité, le dialogue dans le couple, l’éducation des enfants et la prière en famille, à la lumière de '
+        'la Parole de Dieu et de l’enseignement de l’Église.',
         'La famille chrétienne, « Église domestique », actrice de l’évangélisation.',
         'Accompagner les couples et les familles ; aider à la préparation au mariage ; promouvoir la prière en famille '
         'et l’éducation chrétienne des enfants ; soutenir les foyers en difficulté.',
@@ -209,7 +209,18 @@ ASSOCIATIONS = {
     ),
 }
 
+# Textes écrits par erreur le 25/12/2026, corrigés par l'abbé : remplacés s'ils sont encore en place.
+OUTDATED = {
+    ('ACF', 'summary'): 'Action Catholique des Familles : des foyers chrétiens qui veulent vivre l’Évangile au quotidien et le '
+                        'faire rayonner autour d’eux.',
+    ('ACF', 'description'): 'L’ACF réunit des couples et des familles qui se soutiennent pour vivre leur mariage et leur vie '
+                            'de famille selon l’Évangile. Selon la démarche de l’Action catholique, les membres regardent '
+                            'ensemble leur vie, la confrontent à la Parole de Dieu et passent à l’action.',
+}
+
 COMMISSION_NOTES = {
+    'Restauration': ('Prépare et sert les repas lors des fêtes, des rencontres et des grands rassemblements de la paroisse.',
+                     'Prepares and serves meals at parish feasts, meetings and large gatherings.'),
     'Liturgique': ('Prépare et coordonne les célébrations : chorales, lecteurs, servants de messe, décoration et '
                    'calendrier liturgique.',
                    'Prepares and coordinates celebrations: choirs, readers, altar servers, decoration and liturgical '
@@ -310,7 +321,7 @@ class Command(BaseCommand):
                  'life. Open to all.',
                  ('Enseignement paroissial chaque mercredi. Heure et lieu à préciser.',)),
             ],
-            'adoration': [('place', 'Chapelle', 'Chapel', ())],
+            'adoration': [('place', 'Église Saint-Augustin', 'Saint Augustine Church', ('Chapelle',))],
             'permanence': [
                 ('extra', 'Pour rencontrer un prêtre, adressez-vous au secrétariat paroissial ou utilisez le formulaire '
                           '« Parler à un prêtre » de ce site.',
@@ -353,7 +364,7 @@ class Command(BaseCommand):
 
     def events(self):
         for ev in m.Event.objects.filter(category='recollection'):
-            self.fill(ev, 'place', *RECOLLECTION_PLACE, old=('À préciser',))
+            self.fill(ev, 'place', *RECOLLECTION_PLACE, old=('À préciser', 'Église Saint-Augustin de Ngousso'))
             who = (ev.audience or 'les fidèles').lower()
             self.fill(ev, 'description',
                       f'Matinée de prière et de réflexion pour les {who} : enseignement sur la foi au travail, temps de '
@@ -369,8 +380,8 @@ class Command(BaseCommand):
             if not a:
                 continue
             self.fill(a, 'patron_saint', patron) if patron else None
-            self.fill(a, 'summary', summary)
-            self.fill(a, 'description', description)
+            self.fill(a, 'summary', summary, old=(OUTDATED.get((name, 'summary')),))
+            self.fill(a, 'description', description, old=(OUTDATED.get((name, 'description')),))
             self.fill(a, 'charism', charism)
             self.fill(a, 'mission', mission)
             a.save()
