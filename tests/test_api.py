@@ -1,10 +1,12 @@
 """Tests de l'API : droits par rôle, circuit de validation, import PDF, intentions."""
+from datetime import timedelta
 import tempfile
 from pathlib import Path
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 from django.test import TestCase, override_settings
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from accounts.models import Role, User
@@ -366,3 +368,20 @@ class ApiTests(TestCase):
         pdf3 = SimpleUploadedFile('b.pdf', b'%PDF-1.4', content_type='application/pdf')
         res = self.secretariat.post('/api/media-items/', {'homily': homily, 'kind': 'pdf', 'file': pdf3}, format='multipart')
         self.assertEqual(res.status_code, 403)
+
+
+class SitemapTests(TestCase):
+    def test_plan_du_site(self):
+        today = timezone.localdate()
+        publie = m.Homily.objects.create(title='Publié', date=today, status=m.Status.PUBLISHED)
+        programme = m.Homily.objects.create(title='Programmé', date=today + timedelta(days=3), status=m.Status.PUBLISHED)
+        brouillon = m.Homily.objects.create(title='Brouillon', date=today)
+        response = APIClient().get('/api/sitemap.xml')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response['Content-Type'], 'application/xml; charset=utf-8')
+        xml = response.content.decode()
+        self.assertIn('<loc>http://testserver/messes</loc>', xml)
+        self.assertIn(f'/foi/enseignements/{publie.pk}</loc>', xml)
+        self.assertNotIn(f'/foi/enseignements/{programme.pk}</loc>', xml)
+        self.assertNotIn(f'/foi/enseignements/{brouillon.pk}</loc>', xml)
+        self.assertNotIn('/espace', xml)

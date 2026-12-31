@@ -7,6 +7,7 @@ from rest_framework.routers import DefaultRouter
 from rest_framework_simplejwt.views import TokenRefreshView
 
 from accounts import views as accounts
+from content import seo
 from content import views as content
 from interactions import views as interactions
 
@@ -47,6 +48,7 @@ router.register('requests', interactions.ContactRequestViewSet, basename='reques
 api = [
     path('health/', lambda request: JsonResponse({'ok': True})),
     path('site/', content.site_payload),
+    path('sitemap.xml', seo.sitemap),
     path('partage/enseignements/<int:pk>/', content.share_homily),
     path('settings/', content.ParishSettingsView.as_view()),
     path('dashboard/', interactions.dashboard),
